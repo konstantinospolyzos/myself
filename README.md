@@ -2,7 +2,7 @@
 
 A simple, dark, iPhone-style log of how you feel in the **morning**, at **work**, **after work** and at **night**, so you can see how work affects the rest of your day.
 
-- Four parts of the day, each with 10 feelings (pick as many as you like) and a note
+- Four parts of the day, each with 10 feelings (pick as many as you like) and a note: Morning, Work, After Work and Night on work days; Morning, Afternoon, Evening and Night on weekends, vacation days and holidays
 - Work: mark **Office**, **WFH** or **Vacation / holiday**
 - Stats: a calendar painted from Great to Rough for the part of the day you choose, a day-by-day view, a chart comparing office days, WFH days and days off, and your most logged feelings
 - Works offline. Everything is saved on the phone first and synced to **one JSON file in your Google Drive**
@@ -54,6 +54,7 @@ That's all. MYSELF uses the same Google sign-in as the Savings Tracker, GymBro a
 
 Feelings: `excited`, `happy`, `ok`, `sad`, `frustrated`, `light-stress`, `too-stressed`, `brainfog`, `stress-headache`, `panic-attack`.
 Day types: `office`, `wfh`, `off` (vacation or bank holiday). A weekday with no day type counts as office, a weekend as a day off.
+On a day off, `work` holds the afternoon and `afterWork` the evening. They're the same two places, so changing a day's type never hides anything already logged.
 
 ## Files
 

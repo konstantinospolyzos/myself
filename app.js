@@ -9,7 +9,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
 (() => {
   'use strict';
 
-  const VERSION = '2.0';
+  const VERSION = '2.1';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
@@ -192,6 +192,16 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   const levelOf = (ids) => (ids.length ? levelFor(avgScore(ids)) : null);
   const allIds = (day) => PERIODS.reduce((a, p) => a.concat(day[p.id].feelings), []);
   const typeOf = (k, day) => day.dayType || (isWeekend(k) ? 'off' : 'office');
+  // On a day off (a weekend, unless it's marked Office or WFH, or a vacation day or holiday) the middle
+  // two parts of the day are the afternoon and the evening. They're kept in the same two places as Work
+  // and After Work, so changing a day's type never hides anything already logged.
+  const OFF_PERIODS = {
+    work: { name: 'Afternoon', color: '#FFD60A', icon: 'M12 2v2M4.93 4.93l1.41 1.41M20 12h2M19.07 4.93l-1.41 1.41M15.95 12.65a4 4 0 0 0-5.93-4.13M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z' },
+    afterWork: { name: 'Evening' }
+  };
+  const isDayOff = (k, day) => typeOf(k, day) === 'off';
+  const periodsFor = (k, day) => (isDayOff(k, day) ? PERIODS.map((p) => (OFF_PERIODS[p.id] ? Object.assign({}, p, OFF_PERIODS[p.id]) : p)) : PERIODS);
+  const periodOf = (pid, k, day) => periodsFor(k, day).find((p) => p.id === pid);
   const hasFeelings = (day) => PERIODS.some((p) => day[p.id].feelings.length > 0);
   const hasNotes = (day) => PERIODS.some((p) => day[p.id].note.trim() !== '');
   const dayHasContent = (day) => Boolean(day.dayType) || hasFeelings(day) || hasNotes(day);
@@ -450,10 +460,10 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   // ---------- Screen state ----------
   function periodForNow() {
     const h = new Date().getHours();
-    const weekend = isWeekend(todayKey());
-    if (h >= 4 && h < (weekend ? 13 : 11)) return 'morning';
-    if (!weekend && h >= 11 && h < 17) return 'work';
-    if (h >= 4 && h < 21) return 'afterWork';
+    const k = todayKey();
+    if (h >= 4 && h < (isDayOff(k, getDay(k)) ? 12 : 11)) return 'morning';
+    if (h >= 4 && h < 17) return 'work';               // Work, or the afternoon on a day off
+    if (h >= 4 && h < 21) return 'afterWork';          // After Work, or the evening on a day off
     return 'night';
   }
   const start = fromKey(todayKey());
@@ -526,7 +536,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
         <span class="tile" style="background:${rgba('#FF9F0A', 0.18)};color:#FF9F0A">${svg(ICONS.cloudOff)}</span>
         <span class="t"><b>Connect Google Drive</b>Your log is saved on this phone. Connect Google Drive to have it on your computer too.</span>
         ${svg(ICONS.right, 'chev')}</button>`}
-      <div class="periods">${PERIODS.map((p) => periodCard(p, k, day)).join('')}</div>`;
+      <div class="periods">${periodsFor(k, day).map((p) => periodCard(p, k, day)).join('')}</div>`;
     $$('textarea', view).forEach(autoGrow);
   }
 
@@ -555,7 +565,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     let text = names || (k === todayKey() ? 'Not logged yet' : 'Not logged');
     if (p.id === 'work') {
       const t = day.dayType || (isWeekend(k) ? null : 'office');
-      text = `${t ? DAY_TYPES.find((x) => x.id === t).label : 'Weekend'} · ${text}`;
+      if (t) text = `${DAY_TYPES.find((x) => x.id === t).label} · ${text}`;
     }
     if (day[p.id].note.trim()) text += ' · Note';
     return text;
@@ -618,8 +628,21 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   function refreshHead(pid, k, day) {
     const card = $(`.period[data-period="${pid}"]`, view);
     if (!card) return;
-    $('.ph-sum', card).textContent = summaryFor(PERIODS.find((x) => x.id === pid), k, day);
+    $('.ph-sum', card).textContent = summaryFor(periodOf(pid, k, day), k, day);
     $('.lv', card).outerHTML = levelTag(day[pid].feelings);
+  }
+  /** Work and After Work, or Afternoon and Evening: after the day's type changed */
+  function refreshNames(k, day) {
+    periodsFor(k, day).forEach((p) => {
+      const card = $(`.period[data-period="${p.id}"]`, view);
+      if (!card) return;
+      $('.ph-name', card).textContent = p.name;
+      const tile = $('.period-head .tile', card);
+      tile.style.background = rgba(p.color, 0.18);
+      tile.style.color = p.color;
+      tile.innerHTML = svg(p.icon);
+      $('.feelings', card).setAttribute('aria-label', `${p.name} feelings`);
+    });
   }
   function refreshWeekDot(k, day) {
     const dot = $(`.wd[data-key="${k}"] .wd-dot`, view);
@@ -642,6 +665,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     const day = commit({ type: 'dayType', day: k, dayType: getDay(k).dayType === type ? null : type });
     const current = day.dayType || (isWeekend(k) ? null : 'office');
     $$('[data-action="day-type"]', view).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.type === current)));
+    refreshNames(k, day);
     refreshHead('work', k, day);
   }
 
@@ -703,6 +727,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
         <div class="cal-week" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
         <div class="cal-grid">${cells}</div>
         <div class="legend">${LEVELS.map((l) => `<span><i style="background:${l.color}"></i>${l.name}</span>`).join('')}<span>${svg(ICONS.house, '', 'stroke-width="2.6"')}WFH</span><span>${svg(ICONS.sun, '', 'stroke-width="2.6"')}Vacation / holiday</span></div>
+        ${OFF_PERIODS[period] ? `<p class="cal-note">On days off, ${pInfo.name} shows the ${OFF_PERIODS[period].name.toLowerCase()}.</p>` : ''}
       </section>
       ${dayDetail(ui.statsDay)}
       ${workChart(days, m)}
@@ -714,7 +739,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     const day = getDay(k);
     const d = fromKey(k);
     const type = day.dayType ? DAY_TYPES.find((x) => x.id === day.dayType).label : (isWeekend(k) ? 'Weekend' : 'Office');
-    const rows = PERIODS.map((p) => {
+    const rows = periodsFor(k, day).map((p) => {
       const ids = sortIds(day[p.id].feelings);
       const lv = levelOf(ids);
       const note = day[p.id].note.trim();
@@ -744,6 +769,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     let lines = '';
     let dots = '';
     let legend = '';
+    let offShown = false;
     groups.forEach((g) => {
       const ds = days.filter((o) => o.day && !o.future && hasFeelings(o.day) && typeOf(o.k, o.day) === g.id);
       if (!ds.length) return;
@@ -756,17 +782,24 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
         if (p.id === 'afterWork') after = v;
         pts.push([X(i).toFixed(1), Y(v).toFixed(1)]);
       });
+      if (g.id === 'off') offShown = true;
       if (pts.length > 1) lines += `<polyline points="${pts.map((pt) => pt.join(',')).join(' ')}" fill="none" stroke="${g.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
       dots += pts.map((pt) => `<circle cx="${pt[0]}" cy="${pt[1]}" r="4.5" fill="${g.color}" stroke="#1C1C1E" stroke-width="2"/>`).join('');
       const lv = after === null ? null : levelFor(after);
       legend += `<div class="lg-row"><span class="lg-sw" style="background:${g.color}"></span><span class="lg-name">${g.name}</span><span class="lg-count">${plural(ds.length, 'day')}</span>
-        <span class="lg-after">After Work <span class="tag"><i style="background:${lv ? lv.color : '#48484A'}"></i>${lv ? lv.name : 'n/a'}</span></span></div>`;
+        <span class="lg-after">${g.id === 'off' ? 'Evening' : 'After Work'} <span class="tag"><i style="background:${lv ? lv.color : '#48484A'}"></i>${lv ? lv.name : 'n/a'}</span></span></div>`;
     });
     const head = `<div><h2>How work shapes your day</h2><p class="subtitle small">Average mood for each part of the day, ${MONTHS[m]}</p></div>`;
     if (!legend) return `<section class="card pad stack-12">${head}<p class="empty">Log a few days to see how work affects the rest of your day.</p></section>`;
-    const xLabels = PERIODS.map((p, i) => `<text x="${X(i).toFixed(1)}" y="162" text-anchor="middle">${p.name}</text>`).join('');
+    // on days off, the middle two are the afternoon and the evening: named under them, in the day-off colour
+    const off = groups.find((g) => g.id === 'off');
+    const xLabels = PERIODS.map((p, i) => {
+      const x = X(i).toFixed(1);
+      const sub = offShown && OFF_PERIODS[p.id] ? `<text x="${x}" y="176" text-anchor="middle" style="fill:${off.color}">${OFF_PERIODS[p.id].name}</text>` : '';
+      return `<text x="${x}" y="162" text-anchor="middle">${p.name}</text>${sub}`;
+    }).join('');
     return `<section class="card pad stack-12">${head}
-      <div class="chart"><svg viewBox="0 0 326 168" role="img" aria-label="Average mood for each part of the day on office days, WFH days and days off">
+      <div class="chart"><svg viewBox="0 0 326 ${offShown ? 180 : 168}" role="img" aria-label="Average mood for each part of the day on office days, WFH days and days off (on days off: morning, afternoon, evening and night)">
         <path d="M44 12H312M44 76H312M44 140H312" stroke="#3A3A3C" stroke-dasharray="3 4" fill="none"/>
         <text x="0" y="16">Great</text><text x="0" y="80">Fine</text><text x="0" y="144">Rough</text>${xLabels}
         ${lines}${dots}
@@ -779,7 +812,8 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     const counts = {};
     days.forEach((o) => { if (o.day) o.day[period].feelings.forEach((id) => { counts[id] = (counts[id] || 0) + 1; }); });
     const top = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || FEELING[a].order - FEELING[b].order).slice(0, 5);
-    const head = `<div><h2>Most logged</h2><p class="subtitle small">${pInfo.name}, ${MONTHS[m]}</p></div>`;
+    const also = OFF_PERIODS[period] ? ` (the ${OFF_PERIODS[period].name.toLowerCase()} on days off)` : '';
+    const head = `<div><h2>Most logged</h2><p class="subtitle small">${pInfo.name}${also}, ${MONTHS[m]}</p></div>`;
     if (!top.length) return `<section class="card pad stack-12">${head}<p class="empty">Nothing logged here yet.</p></section>`;
     const max = counts[top[0]];
     const rows = top.map((id) => {

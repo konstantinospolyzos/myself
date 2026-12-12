@@ -221,6 +221,7 @@ body.typing .tabbar { transform: translateY(110%); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 10px; height: 10px; border-radius: 3px; }
 .legend svg { width: 12px; height: 12px; }
+.cal-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
 
 .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .band { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
