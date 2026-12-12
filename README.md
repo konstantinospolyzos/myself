@@ -9,37 +9,44 @@ A simple, dark, iPhone-style log of how you feel in the **morning**, at **work**
 
 ## Put it on your iPhone
 
-1. Open the app's GitHub Pages address in **Safari**, for example `https://YOUR-USERNAME.github.io/myself/`.
+1. Open https://konstantinospolyzos.github.io/myself/ in **Safari**.
 2. Tap **Share**, then **Add to Home Screen**, then **Add**.
 
-## Connect Google Drive (once)
+## Connect Google Drive
 
-The app saves to Google Drive through a small Google Apps Script that runs in your own Google account.
+1. In MYSELF, tap **Connect Drive** (top right), then **Continue with Google**.
+2. Choose your Google account. If Google asks, tick the box that lets MYSELF use its own files in your Drive.
 
-1. In MYSELF, tap **Connect Drive** (top right) and then **Copy script**. This copies `apps-script/Code.gs` with your own passphrase already filled in.
-2. Open [script.google.com](https://script.google.com/home) and create a **New project** (on iPhone, use Safari's **aA › Request Desktop Website**). Name it MYSELF.
-3. Replace everything in the editor with what you copied and tap **Save**.
-4. **Deploy › New deployment › Web app**. Set **Execute as: Me** and **Who has access: Anyone**, then **Deploy** and allow access. Google warns that the app isn't verified because it's your own script: tap **Advanced › Go to MYSELF**.
-5. Copy the **Web app URL** (it ends in `/exec`), paste it in MYSELF's settings and tap **Connect**.
+That's all. MYSELF uses the same Google sign-in as the Savings Tracker, GymBro and Glosor: the OAuth client ID in `config.js`, whose authorized JavaScript origin is `https://konstantinospolyzos.github.io`. There's no server, no API key and no secret. It won't work from `localhost` or another site unless that origin is added in Google Cloud Console › APIs & Services › Credentials.
 
-Only someone with both the URL and the passphrase can read or change your file. Nothing is stored in this repository.
+- **Permission:** `drive.file`, so MYSELF only sees files made with this client ID, never the rest of your Drive. All four apps share the client ID, so MYSELF marks its files with its own tag (`appProperties` `myself`) and always finds them by that tag, never by name.
+- **Sign-in:** Google Identity Services, token model. A sign-in lasts about an hour and there's no refresh token. After that, the first tap anywhere in MYSELF signs in again and syncs (a Google window may flash for a second), or tap the sync button at the top.
+
+## How syncing works
+
+- Local first: the log lives in the phone's storage, so the app works fully offline.
+- Every change is an operation (a feeling on or off, a note, the day type). It's applied at once and queued.
+- About 1 second after a change, when the app comes back to the front, and when the connection comes back, MYSELF syncs. It downloads the Drive file if another device changed it, replays the queued changes on top and uploads the result, so two devices never overwrite each other.
+- The first time a phone connects: if both the phone and Drive have a log, MYSELF asks whether to combine them, keep Drive's or keep the phone's. If only one side has a log, that one is used.
+- Once a week, a copy of the file is saved next to it (`myself-backup-YYYY-MM-DD.json`), keeping the last 8.
 
 ## Your data
 
-`My Drive › MYSELF › MYSELF-data.json`, one entry per day:
+`My Drive › MYSELF › myself.json`:
 
 ```json
 {
   "app": "MYSELF",
   "version": 1,
+  "updated": "2026-12-12T15:22:05.123Z",
   "days": {
     "2026-12-11": {
       "dayType": "wfh",
+      "updated": "2026-12-11T18:22:05.123Z",
       "morning":   { "feelings": ["happy", "brainfog"], "note": "Slept about 6 hours." },
       "work":      { "feelings": ["light-stress", "stress-headache"], "note": "" },
       "afterWork": { "feelings": ["ok", "happy"], "note": "" },
-      "night":     { "feelings": [], "note": "" },
-      "updated": "2026-12-11T18:22:05.123Z"
+      "night":     { "feelings": [], "note": "" }
     }
   }
 }
@@ -48,15 +55,14 @@ Only someone with both the URL and the passphrase can read or change your file. 
 Feelings: `excited`, `happy`, `ok`, `sad`, `frustrated`, `light-stress`, `too-stressed`, `brainfog`, `stress-headache`, `panic-attack`.
 Day types: `office`, `wfh`, `off` (vacation or bank holiday). A weekday with no day type counts as office, a weekend as a day off.
 
-If you use MYSELF on two devices, enter the same URL and passphrase on both. For each day, the newest change wins.
-
 ## Files
 
 | File | What it is |
 | --- | --- |
 | `index.html`, `styles.css`, `app.js` | The app |
+| `drive.js` | Google sign-in and the Google Drive connector |
+| `config.js` | The Google client ID |
 | `sw.js`, `manifest.webmanifest` | Offline support and Add to Home Screen |
-| `apps-script/Code.gs` | The Google Drive storage script |
 | `icons/` | App icon |
 
-When you change a file, bump `CACHE` in `sw.js` and the `?v=` numbers in `index.html` and `sw.js` so phones pick up the new version.
+When you change a file, bump `VERSION` in both `sw.js` and `app.js`, so phones pick up the new version. The service worker only touches MYSELF's own caches: GymBro, Glosor and the Savings Tracker live on the same site.

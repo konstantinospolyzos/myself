@@ -1,10 +1,15 @@
 /* MYSELF: how you feel in the morning, at work, after work and at night.
-   Everything is saved on the device first, then synced to one JSON file in your
-   Google Drive through your own Google Apps Script (see apps-script/Code.gs). */
+   Everything is saved on the phone first, so the app works offline. With Google Drive connected, every
+   change is also queued as an operation; a sync downloads the newest Drive file (if another device changed
+   it), replays the queued changes on top and uploads the result, so two devices never overwrite each other.
+   (The same way as GymBro, Glosor and the Savings Tracker.) */
+import { CONFIG } from './config.js';
+import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName } from './drive.js';
+
 (() => {
   'use strict';
 
-  const VERSION = '1.0';
+  const VERSION = '2.0';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
@@ -49,6 +54,9 @@
     cloudCheck: 'M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9ZM9.5 14.5l2 2 3.5-3.5',
     cloudOff: 'm2 2 20 20M5.78 5.78A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.31-.19M21.53 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7 7 0 0 0 10 5.07',
     sync: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5',
+    cloudUp: 'M12 13v8M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.24M8 17l4-4 4 4',
+    gear: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+    link: 'M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6',
     alert: 'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0ZM12 9v4M12 17h.01',
     today: 'M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z',
     stats: 'M8 2v4M16 2v4M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01',
@@ -77,29 +85,10 @@
   const isTyping = () => { const a = document.activeElement; return !!a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT'); };
 
   // ---------- Saved data ----------
-  const STORE = { data: 'myself.data', dirty: 'myself.dirty', settings: 'myself.settings' };
-  const load = (k, fallback) => {
-    try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v === 'object' ? v : fallback; } catch (e) { return fallback; }
-  };
-  let data = load(STORE.data, null);
-  if (!data || !data.days || typeof data.days !== 'object') data = { app: 'MYSELF', version: 1, days: {} };
-  const dirty = load(STORE.dirty, {}); // day key -> timestamp of the change that still has to reach Drive
-  const settings = Object.assign({ url: '', key: '', lastSync: '', fileUrl: '', statsPeriod: 'morning' }, load(STORE.settings, {}));
-
-  let saveTimer = 0;
-  function persist(now) {
-    clearTimeout(saveTimer);
-    const write = () => {
-      try {
-        localStorage.setItem(STORE.data, JSON.stringify(data));
-        localStorage.setItem(STORE.dirty, JSON.stringify(dirty));
-      } catch (e) {
-        toast('Could not save on this device');
-      }
-    };
-    if (now) write(); else saveTimer = setTimeout(write, 200);
-  }
-  const saveSettings = () => { try { localStorage.setItem(STORE.settings, JSON.stringify(settings)); } catch (e) { /* storage full or blocked */ } };
+  // Everything lives on the phone first, so MYSELF works offline. With Google Drive connected, each change
+  // is also queued (meta.pending) as an operation, replayed by the next sync on the newest Drive file.
+  const STORE = { data: 'myself.data', meta: 'myself.meta', base: 'myself.cloudCopy', settings: 'myself.settings' };
+  const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
   function normalizeDay(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
@@ -118,16 +107,83 @@
     });
     return day;
   }
+  /** A log from the phone, from Drive or from MYSELF 1.0, in today's shape */
+  function normalizeData(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const days = {};
+    if (src.days && typeof src.days === 'object') Object.keys(src.days).forEach((k) => { if (DAY_KEY.test(k)) days[k] = normalizeDay(src.days[k]); });
+    return { app: 'MYSELF', version: 1, updated: typeof src.updated === 'string' ? src.updated : '', days };
+  }
+
+  let data = normalizeData(lsGet(STORE.data));
+  let base = (() => { const b = lsGet(STORE.base); return b ? normalizeData(b) : null; })();   // the file as last seen in Drive
+  const BLANK_META = { connected: false, fileId: null, version: null, link: null, email: null, pending: [], lastSync: 0, adopting: false, lastBackup: 0, problem: null };
+  const meta = Object.assign({}, BLANK_META, lsGet(STORE.meta, {}) || {});
+  if (!Array.isArray(meta.pending)) meta.pending = [];
+  const settings = Object.assign({ statsPeriod: 'morning' }, lsGet(STORE.settings, {}) || {});
+  // MYSELF 1.0 synced through an Apps Script: its settings (and passphrase) aren't used any more
+  const OLD_SETTINGS = ['url', 'key', 'lastSync', 'fileUrl'];
+  if (OLD_SETTINGS.some((k) => k in settings)) {
+    OLD_SETTINGS.forEach((k) => { delete settings[k]; });
+    lsSet(STORE.settings, settings);
+  }
+  lsDel('myself.dirty');
+
+  let saveTimer = 0;
+  function persist(now) {
+    clearTimeout(saveTimer);
+    const write = () => {
+      try {
+        localStorage.setItem(STORE.data, JSON.stringify(data));
+        localStorage.setItem(STORE.meta, JSON.stringify(meta));
+      } catch (e) {
+        toast('Could not save on this device');
+      }
+    };
+    if (now) write(); else saveTimer = setTimeout(write, 200);
+  }
+  const saveBase = () => { if (base) lsSet(STORE.base, base); else lsDel(STORE.base); };
+  const saveSettings = () => lsSet(STORE.settings, settings);
+
   const getDay = (k) => normalizeDay(data.days[k]);
-  function changeDay(k, mutate) {
-    const day = getDay(k);
-    mutate(day);
-    day.updated = new Date().toISOString();
-    data.days[k] = day;
-    dirty[k] = day.updated;
+
+  /** One change, as an operation: { type: 'feeling' | 'note' | 'dayType', day, at, ... }. Pure: returns new data. */
+  function applyOp(d, op) {
+    if (!op || !DAY_KEY.test(op.day)) return d;
+    const day = normalizeDay(d.days[op.day]);
+    const period = PERIODS.some((p) => p.id === op.period) ? op.period : null;
+    if (op.type === 'feeling' && period && FEELING[op.feeling]) {
+      const list = day[period].feelings.filter((id) => id !== op.feeling);
+      if (op.on) list.push(op.feeling);
+      day[period].feelings = list;
+    } else if (op.type === 'note' && period && typeof op.note === 'string') {
+      day[period].note = op.note;
+    } else if (op.type === 'dayType' && (op.dayType === null || DAY_TYPES.some((t) => t.id === op.dayType))) {
+      day.dayType = op.dayType;
+    } else {
+      return d;
+    }
+    day.updated = op.at || new Date().toISOString();
+    return Object.assign({}, d, { days: Object.assign({}, d.days, { [op.day]: day }) });
+  }
+
+  function commit(op) {
+    op.at = new Date().toISOString();
+    data = applyOp(data, op);
+    if (connected()) {
+      const last = meta.pending[meta.pending.length - 1];
+      // typing a note: only its newest text needs to reach Drive (but never change what a sync is sending)
+      if (op.type === 'note' && last && last.type === 'note' && last.day === op.day && last.period === op.period && meta.pending.length > sync.inFlight) {
+        meta.pending[meta.pending.length - 1] = op;
+      } else {
+        meta.pending.push(op);
+      }
+    }
     persist();
-    queueSync();
-    return day;
+    setStatus();
+    updateSyncUI();
+    syncSoon();
+    return getDay(op.day);
   }
 
   const sortIds = (ids) => ids.slice().sort((a, b) => FEELING[a].order - FEELING[b].order);
@@ -138,125 +194,256 @@
   const typeOf = (k, day) => day.dayType || (isWeekend(k) ? 'off' : 'office');
   const hasFeelings = (day) => PERIODS.some((p) => day[p.id].feelings.length > 0);
   const hasNotes = (day) => PERIODS.some((p) => day[p.id].note.trim() !== '');
-
-  // ---------- Google Drive sync (through your Apps Script) ----------
-  class SyncError extends Error { constructor(code) { super(code); this.code = code; } }
-  const ERRORS = {
-    'wrong-passphrase': 'The passphrase does not match the one in your script.',
-    'set-passphrase': 'Your script has no passphrase yet. Tap Copy script and paste it into Apps Script again.',
-    'bad-request': 'Your script could not read what the app sent.',
-    'not-json': 'Your script did not answer. Check that the URL ends with /exec and that Who has access is set to Anyone.',
-    unreachable: 'Could not reach your script. Check the URL, and that Who has access is set to Anyone.',
-    offline: 'You are offline. Everything is saved on this phone and will sync later.',
-    timeout: 'Google took too long to answer. MYSELF will try again.'
-  };
-  const sync = { status: 'idle', error: '', busy: false, again: false, timer: 0, lastAttempt: 0 };
-  const connected = () => !!(settings.url && settings.key);
-
-  function queueSync(delay = 1500) {
-    if (!connected()) { updateSyncUI(); return; }
-    if (!sync.busy) sync.status = 'pending';
-    updateSyncUI();
-    clearTimeout(sync.timer);
-    sync.timer = setTimeout(() => { runSync(); }, delay);
+  const dayHasContent = (day) => Boolean(day.dayType) || hasFeelings(day) || hasNotes(day);
+  const loggedKeys = (d) => Object.keys(d.days).filter((k) => dayHasContent(d.days[k])).sort();
+  const hasContent = (d) => loggedKeys(d).length > 0;
+  function describeData(d) {
+    const keys = loggedKeys(d);
+    if (!keys.length) return 'nothing logged';
+    const last = fromKey(keys[keys.length - 1]);
+    return `${plural(keys.length, 'day')} logged, the latest on ${last.getDate()} ${MONTHS[last.getMonth()]} ${last.getFullYear()}`;
+  }
+  /** Both logs together: every day of each, and for a day both have, the newest change */
+  function combine(mine, theirs) {
+    const days = Object.assign({}, theirs.days);
+    Object.keys(mine.days).forEach((k) => {
+      if (!days[k] || String(mine.days[k].updated) > String(days[k].updated)) days[k] = mine.days[k];
+    });
+    return Object.assign({}, theirs, { days });
   }
 
-  async function fetchWithTimeout(url, options, ms) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), ms);
-    try {
-      return await fetch(url, Object.assign({}, options, { signal: ctrl.signal }));
-    } finally {
-      clearTimeout(timer);
-    }
+  // ---------- Google Drive sync ----------
+  const drive = CONFIG.googleClientId ? new GoogleDrive(CONFIG.googleClientId) : null;
+  const sync = { state: 'local', text: '', busy: false, again: false, timer: 0, inFlight: 0, retryIn: 0, backingUp: false };
+  let autoSignIn = true;                  // the first tap after Google's permission ran out signs in again, once
+  const connected = () => Boolean(drive && meta.connected);
+  const needsTap = () => connected() && drive.needsTap();
+  const WEEK = 7 * 86400000;
+  const BACKUPS_KEPT = 8;                 // a copy each week, keeping the last 8 (about two months)
+  class ConnectCancelled extends Error {}
+  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  function setStatus(state = null, text = '') {
+    if (state) { sync.state = state; sync.text = text; return; }
+    const n = meta.pending.length;
+    let s;
+    if (!connected()) s = ['local', 'Saved on this phone only'];
+    else if (navigator.onLine === false) s = ['offline', n ? 'Offline · saved to Google Drive later' : 'Offline'];
+    else if (drive.needsTap()) s = ['signin', n ? `${plural(n, 'change')} not in Google Drive yet · tap to save` : 'Tap to sync with Google Drive'];
+    else if (n) s = ['pending', 'Saving to Google Drive…'];
+    else s = ['synced', meta.lastSync ? `Saved to Google Drive · ${clock(meta.lastSync)}` : 'Google Drive'];
+    sync.state = s[0];
+    sync.text = s[1];
   }
 
-  async function runSync(opts = {}) {
-    if (!connected()) return { ok: false, code: 'off', message: 'Not connected.' };
-    if (sync.busy) { sync.again = true; return { ok: false, code: 'busy', message: 'Syncing…' }; }
+  function syncSoon(ms = 1200) {
+    if (!connected()) return;
     clearTimeout(sync.timer);
+    sync.timer = setTimeout(runSync, ms);
+  }
+
+  /** A tap that may sign in again (Google's permission lasts an hour). Resolves to an error message or ''. */
+  function syncFromTap() {
+    if (!connected()) return Promise.resolve('');
+    if (!drive.needsTap()) return runSync().then(() => '');
+    return drive.requestToken().then(() => runSync()).then(() => '').catch((err) => {
+      setStatus();
+      updateSyncUI();
+      return err.message || 'Google sign-in didn\'t work. Try again.';
+    });
+  }
+
+  async function runSync() {
+    if (!connected()) return;
+    if (sync.busy) { sync.again = true; return; }
+    clearTimeout(sync.timer);
+    if (navigator.onLine === false || drive.needsTap()) { setStatus(); updateSyncUI(); return; }
     sync.busy = true;
-    sync.status = 'syncing';
-    sync.lastAttempt = Date.now();
+    const sending = meta.pending.length;
+    sync.inFlight = sending;
+    setStatus('syncing', 'Saving to Google Drive…');
     updateSyncUI();
-    const days = {};
-    (opts.all ? Object.keys(data.days) : Object.keys(dirty)).forEach((k) => { if (data.days[k]) days[k] = data.days[k]; });
-    let result;
+    const before = JSON.stringify(data.days);
+    const now = () => new Date().toISOString();
+    let step = 'checking your account';
     try {
-      if (navigator.onLine === false) throw new SyncError('offline');
-      const body = JSON.stringify({ key: settings.key, action: 'sync', days, client: 'MYSELF ' + VERSION });
-      // A plain text body keeps this a "simple" request, which Apps Script accepts from any site.
-      const res = await fetchWithTimeout(settings.url, { method: 'POST', body, credentials: 'omit', redirect: 'follow' }, 30000);
-      let json;
-      try { json = JSON.parse(await res.text()); } catch (e) { throw new SyncError('not-json'); }
-      if (!json || json.ok !== true) throw new SyncError((json && json.error) || 'not-json');
-      Object.keys(days).forEach((k) => { if (dirty[k] === days[k].updated) delete dirty[k]; });
-      const changed = mergeRemote(json.days || {});
-      settings.lastSync = new Date().toISOString();
-      if (json.file && json.file.url) settings.fileUrl = json.file.url;
-      saveSettings();
+      if (!meta.email) {
+        const me = await drive.about();
+        meta.email = me.email;
+        if (me.email) drive.setHint(me.email);
+      }
+      step = 'checking the file';
+      let remote = meta.fileId ? await drive.getMeta(meta.fileId) : null;
+      step = 'finding the file';
+      if (!remote) remote = await drive.find();                       // by its tag; null if never made or deleted
+      let result;
+      if (!remote) {
+        // no file in Drive yet: this phone's log becomes the file
+        const stamped = Object.assign({}, data, { updated: now() });
+        step = 'making the file';
+        result = { data: stamped, meta: await drive.create(stamped) };
+        meta.pending = meta.pending.slice(sending);
+      } else if (meta.adopting) {
+        // the first sync on this phone: Drive already has a file
+        step = 'reading the file';
+        const theirs = normalizeData(await drive.download(remote.id));
+        const mine = data;
+        let keep = 'cloud';
+        if (hasContent(mine) && hasContent(theirs)) keep = await chooseLog(mine, theirs);
+        else if (hasContent(mine)) keep = 'device';
+        if (keep === 'cancel') throw new ConnectCancelled();
+        if (keep === 'device' || keep === 'both') {
+          const stamped = Object.assign({}, keep === 'both' ? combine(mine, theirs) : mine, { updated: now() });
+          step = 'saving the file';
+          result = { data: stamped, meta: await drive.upload(remote.id, stamped) };
+        } else {
+          result = { data: theirs, meta: remote };
+        }
+        meta.pending = meta.pending.slice(sending);
+      } else {
+        const unchanged = remote.id === meta.fileId && String(remote.version) === String(meta.version) && base;
+        step = 'reading the file';
+        const cloud = unchanged ? base : normalizeData(await drive.download(remote.id));   // another device saved: take theirs
+        const ops = meta.pending.slice(0, sending);
+        if (ops.length) {
+          const merged = Object.assign({}, ops.reduce(applyOp, cloud), { updated: now() });     // my changes on top of theirs
+          step = 'saving the file';
+          result = { data: merged, meta: await drive.upload(remote.id, merged) };
+        } else {
+          result = { data: cloud, meta: remote };
+        }
+        meta.pending = meta.pending.slice(sending);                    // changes made during the sync stay queued
+      }
+      const later = meta.pending;
+      meta.adopting = false;
+      base = result.data;
+      data = later.reduce(applyOp, result.data);
+      meta.fileId = result.meta.id;
+      meta.version = result.meta.version;
+      meta.link = result.meta.link || meta.link;
+      meta.lastSync = Date.now();
+      meta.problem = null;
+      sync.retryIn = 0;
+      saveBase();
       persist(true);
-      sync.status = Object.keys(dirty).length ? 'pending' : 'ok';
-      sync.error = '';
-      if (changed) refreshAfterRemote();
-      result = { ok: true, count: Object.keys(json.days || {}).length };
+      setStatus();
+      if (later.length) sync.again = true;
+      backupIfDue(result.data);
     } catch (err) {
-      let code = 'unreachable';
-      if (err instanceof SyncError) code = err.code;
-      else if (err && err.name === 'AbortError') code = 'timeout';
-      else if (navigator.onLine === false) code = 'offline';
-      sync.status = code === 'offline' ? 'offline' : 'error';
-      sync.error = code;
-      result = { ok: false, code, message: ERRORS[code] || 'Something went wrong while syncing.' };
+      if (err instanceof ConnectCancelled) {
+        disconnect();
+      } else if (err instanceof AuthError) {
+        setStatus();                                                   // no popup: the next tap signs in again
+      } else {
+        // what went wrong and where, for Settings
+        meta.problem = { at: Date.now(), step, text: (err && err.message) || 'unknown' };
+        persist(true);
+        if (err instanceof NetworkError) {
+          // no signal or a dropped connection: the changes wait on the phone and it tries again by itself
+          sync.retryIn = Math.min((sync.retryIn || 3750) * 2, 300000);  // 7.5 s, doubling, at most 5 minutes
+          setStatus('retry', 'Couldn\'t reach Google Drive · trying again');
+        } else {
+          setStatus('error', (err && err.message) || 'Couldn\'t reach Google Drive.');
+        }
+      }
     } finally {
       sync.busy = false;
+      sync.inFlight = 0;
       updateSyncUI();
-      if (sync.again) { sync.again = false; queueSync(400); } else if (sync.status === 'pending') queueSync(1500);
+      if (JSON.stringify(data.days) !== before) refreshAfterRemote();
+      if (sync.again) { sync.again = false; syncSoon(300); } else if (sync.state === 'retry') syncSoon(sync.retryIn);
     }
-    return result;
   }
 
-  // Day by day, the newest change wins.
-  function mergeRemote(remote) {
-    let changed = false;
-    Object.keys(remote).forEach((k) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
-      const theirs = normalizeDay(remote[k]);
-      const ours = data.days[k] ? normalizeDay(data.days[k]) : null;
-      if (ours && ours.updated >= theirs.updated) return;
-      data.days[k] = theirs;
-      delete dirty[k];
-      changed = true;
-    });
-    return changed;
+  /** Back in the app, or the connection is back: sync if something waits, went wrong, or it's been a while */
+  function syncIfStale() {
+    if (!connected() || sync.busy) return;
+    if (meta.pending.length || sync.state === 'retry' || sync.state === 'error' || Date.now() - (meta.lastSync || 0) > 60000) runSync();
   }
 
-  // When the app is closed, send anything not yet in Drive one last time.
-  function flushOnHide() {
+  /** Once a week, keep a copy of the Drive file next to it. Best effort: never blocks or breaks a sync. */
+  async function backupIfDue(d) {
+    if (!connected() || sync.backingUp || !hasContent(d) || Date.now() - (meta.lastBackup || 0) < WEEK) return;
+    sync.backingUp = true;
+    try {
+      // another device may already have made this week's copy: one copy a week in total
+      const existing = await drive.backups();
+      const newest = existing.length ? Date.parse(existing[0].createdTime) : 0;
+      if (Date.now() - newest < WEEK) { meta.lastBackup = newest; persist(true); return; }
+      await drive.create(Object.assign({}, d, { exported: new Date().toISOString() }), { name: backupName(), kind: 'backup' });
+      meta.lastBackup = Date.now();
+      persist(true);
+      for (const f of existing.slice(BACKUPS_KEPT - 1)) await drive.remove(f.id);   // the new one + the 7 newest
+    } catch (e) {
+      /* try again on the next sync */
+    } finally {
+      sync.backingUp = false;
+    }
+  }
+
+  /** Straight from a tap: sign in, then find or make the Drive file */
+  function connect() {
+    if (!drive) return;
+    setMsg('Connecting…');
+    drive.requestToken().then(async () => {
+      Object.assign(meta, BLANK_META, { connected: true, adopting: true, pending: [] });
+      base = null;
+      saveBase();
+      persist(true);
+      setStatus();
+      await runSync();
+      if (sheetOpen) renderSettings();
+      if (!connected()) { setMsg('Not connected. Your log stays on this phone.'); return; }
+      if (sync.state === 'error' || sync.state === 'retry') { setMsg(sync.text, 'error'); return; }
+      setMsg('Connected. Your log is in Google Drive now.', 'ok');
+      toast('Connected to Google Drive');
+    }).catch((err) => setMsg(err.message, 'error'));
+  }
+
+  function disconnect() {
+    if (drive) drive.signOut();
+    clearTimeout(sync.timer);
+    Object.assign(meta, BLANK_META, { pending: [] });
+    base = null;
+    saveBase();
     persist(true);
-    if (!connected() || !Object.keys(dirty).length) return;
-    const days = {};
-    Object.keys(dirty).forEach((k) => { if (data.days[k]) days[k] = data.days[k]; });
-    const body = JSON.stringify({ key: settings.key, action: 'sync', days, client: 'MYSELF ' + VERSION });
-    if (body.length > 60000) return;
-    try { fetch(settings.url, { method: 'POST', body, keepalive: true, credentials: 'omit' }).catch(() => {}); } catch (e) { /* ignore */ }
+    setStatus();
+    updateSyncUI();
   }
 
-  function syncView() {
-    if (!connected()) return { cls: 'warn', icon: ICONS.cloudOff, text: 'Connect Drive' };
-    if (sync.status === 'syncing') return { cls: 'spin', icon: ICONS.sync, text: 'Saving…' };
-    if (sync.status === 'pending') return { cls: '', icon: ICONS.sync, text: 'Saving…' };
-    if (sync.status === 'offline') return { cls: '', icon: ICONS.cloudOff, text: 'Offline' };
-    if (sync.status === 'error') return { cls: 'err', icon: ICONS.alert, text: 'Sync problem' };
-    return { cls: 'ok', icon: ICONS.cloudCheck, text: 'Saved to Drive' };
+  function chooseLog(mine, theirs) {
+    return ask({
+      title: 'Which log do you want?',
+      message: `Google Drive has ${describeData(theirs)}.\nThis phone has ${describeData(mine)}.\n\nCombine keeps every day of both. If both have the same day, the newest change wins.`,
+      buttons: [
+        { text: 'Combine both', value: 'both', style: 'bold' },
+        { text: 'Use Google Drive\'s', value: 'cloud' },
+        { text: 'Use this phone\'s (replaces Drive\'s)', value: 'device' },
+        { text: 'Cancel', value: 'cancel' }
+      ]
+    });
   }
+
+  const SYNC_VIEW = {
+    local: { cls: 'warn', icon: ICONS.cloudOff, text: 'Connect Drive' },
+    synced: { cls: 'ok', icon: ICONS.cloudCheck, text: 'Saved to Drive' },
+    pending: { cls: '', icon: ICONS.sync, text: 'Saving…' },
+    syncing: { cls: 'spin', icon: ICONS.sync, text: 'Saving…' },
+    signin: { cls: 'warn', icon: ICONS.cloudUp, text: 'Tap to sync' },
+    offline: { cls: '', icon: ICONS.cloudOff, text: 'Offline' },
+    retry: { cls: '', icon: ICONS.cloudOff, text: 'Trying again…' },
+    error: { cls: 'err', icon: ICONS.alert, text: 'Sync problem' }
+  };
+  const syncView = () => SYNC_VIEW[sync.state] || SYNC_VIEW.local;
+  const syncLabel = () => (connected() ? sync.text : drive ? 'Connect Google Drive' : 'Saved on this phone only');
   function updateSyncUI() {
     const v = syncView();
     $$('.sync-btn').forEach((b) => {
       b.className = `sync-btn ${v.cls}`;
       b.innerHTML = `${svg(v.icon)}<span>${v.text}</span>`;
-      b.setAttribute('aria-label', `${v.text}. Open settings`);
+      b.setAttribute('aria-label', syncLabel());
     });
+    if (!needsTap()) autoSignIn = true;
     if (sheetOpen) renderStatusCard();
   }
 
@@ -311,7 +498,9 @@
 
   const topbar = () => {
     const v = syncView();
-    return `<div class="topbar"><span class="wordmark">MYSELF</span><button class="sync-btn ${v.cls}" data-action="open-settings" aria-label="${v.text}. Open settings">${svg(v.icon)}<span>${v.text}</span></button></div>`;
+    return `<div class="topbar"><span class="wordmark">MYSELF</span><div class="top-actions">
+      <button class="sync-btn ${v.cls}" data-action="sync-tap" aria-label="${esc(syncLabel())}">${svg(v.icon)}<span>${v.text}</span></button>
+      <button class="icon-btn" data-action="open-settings" aria-label="Settings">${svg(ICONS.gear)}</button></div></div>`;
   };
 
   // ---------- Today ----------
@@ -333,9 +522,9 @@
         ${isToday ? '' : '<button class="pill-btn" data-action="go-today">Today</button>'}
       </div>
       ${weekStrip(k)}
-      ${connected() ? '' : `<button class="banner" data-action="open-settings">
+      ${connected() || !drive ? '' : `<button class="banner" data-action="open-settings">
         <span class="tile" style="background:${rgba('#FF9F0A', 0.18)};color:#FF9F0A">${svg(ICONS.cloudOff)}</span>
-        <span class="t"><b>Connect Google Drive</b>Your log is saved on this phone. Connect Drive to keep a copy there.</span>
+        <span class="t"><b>Connect Google Drive</b>Your log is saved on this phone. Connect Google Drive to have it on your computer too.</span>
         ${svg(ICONS.right, 'chev')}</button>`}
       <div class="periods">${PERIODS.map((p) => periodCard(p, k, day)).join('')}</div>`;
     $$('textarea', view).forEach(autoGrow);
@@ -440,11 +629,7 @@
 
   function toggleFeeling(pid, fid) {
     const k = ui.date;
-    const day = changeDay(k, (d) => {
-      const list = d[pid].feelings;
-      const i = list.indexOf(fid);
-      if (i >= 0) list.splice(i, 1); else list.push(fid);
-    });
+    const day = commit({ type: 'feeling', day: k, period: pid, feeling: fid, on: !getDay(k)[pid].feelings.includes(fid) });
     const on = day[pid].feelings.includes(fid);
     const btn = $(`.feel[data-period="${pid}"][data-feeling="${fid}"]`, view);
     if (btn) { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', String(on)); }
@@ -454,7 +639,7 @@
 
   function setDayType(type) {
     const k = ui.date;
-    const day = changeDay(k, (d) => { d.dayType = d.dayType === type ? null : type; });
+    const day = commit({ type: 'dayType', day: k, dayType: getDay(k).dayType === type ? null : type });
     const current = day.dayType || (isWeekend(k) ? null : 'office');
     $$('[data-action="day-type"]', view).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.type === current)));
     refreshHead('work', k, day);
@@ -617,64 +802,62 @@
   }
 
   // ---------- Settings ----------
-  let scriptTemplate = '';
-  function loadScriptTemplate() {
-    if (scriptTemplate) return;
-    fetch('apps-script/Code.gs')
-      .then((r) => (r.ok ? r.text() : ''))
-      .then((t) => { if (t.includes('const PASSPHRASE')) scriptTemplate = t; })
-      .catch(() => {});
-  }
-
-  function timeAgo(iso) {
-    const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  function timeAgo(t) {
+    const s = Math.round((Date.now() - t) / 1000);
     if (s < 45) return 'just now';
     const mins = Math.round(s / 60);
     if (mins < 60) return `${plural(mins, 'minute')} ago`;
     const h = Math.round(mins / 60);
     if (h < 24) return `${plural(h, 'hour')} ago`;
-    const d = new Date(iso);
+    const d = new Date(t);
     return `on ${d.getDate()} ${MONTHS[d.getMonth()]}`;
   }
+  const dayText = (t) => { const d = new Date(t); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 
   function statusCard() {
     if (!connected()) {
       return `<div class="status-line"><span class="tile" style="background:${rgba('#FF9F0A', 0.18)};color:#FF9F0A">${svg(ICONS.cloudOff)}</span><div><b>Not connected</b><span>Your log is saved on this phone only.</span></div></div>`;
     }
     const v = syncView();
-    const color = sync.status === 'error' ? '#FF6961' : sync.status === 'offline' ? '#98989F' : '#30D158';
-    const title = sync.status === 'error' ? 'Sync problem' : sync.status === 'offline' ? 'Offline' : 'Connected';
-    const detail = sync.status === 'error' ? (ERRORS[sync.error] || 'Something went wrong.')
-      : sync.status === 'offline' ? ERRORS.offline
-      : settings.lastSync ? `Last synced ${timeAgo(settings.lastSync)}` : 'Not synced yet';
-    return `<div class="status-line"><span class="tile" style="background:${rgba(color, 0.18)};color:${color}">${svg(v.icon)}</span><div><b>${title}</b><span>${esc(detail)}</span></div></div>
-      ${settings.fileUrl ? `<a class="btn wide" style="margin-top:12px" href="${esc(settings.fileUrl)}" target="_blank" rel="noopener">Open MYSELF-data.json</a>` : ''}`;
+    const color = sync.state === 'error' ? '#FF6961' : sync.state === 'signin' ? '#FF9F0A' : ['offline', 'retry'].includes(sync.state) ? '#98989F' : '#30D158';
+    const problem = meta.problem && ['error', 'retry'].includes(sync.state)
+      ? `<div class="info-row"><span>What went wrong</span><span>${esc(`${clock(meta.problem.at)} · ${meta.problem.step}: ${meta.problem.text}`)}</span></div>` : '';
+    return `<div class="status-line"><span class="tile" style="background:${rgba(color, 0.18)};color:${color}">${svg(v.icon)}</span><div><b>Google Drive</b><span>${esc(meta.email || 'Signed in')}</span></div></div>
+      <div class="info-rows">
+        <div class="info-row"><span>File</span><span>${esc(drive.where)}</span></div>
+        <div class="info-row"><span>Status</span><span>${esc(sync.text)}</span></div>
+        ${meta.lastSync ? `<div class="info-row"><span>Last synced</span><span>${timeAgo(meta.lastSync)}</span></div>` : ''}
+        ${problem}
+      </div>`;
   }
   function renderStatusCard() { const el = $('#status-card'); if (el) el.innerHTML = statusCard(); }
 
   function renderSettings() {
-    $('#sheet-body').innerHTML = `
+    const body = $('#sheet-body');
+    if (!drive) {
+      body.innerHTML = `<div class="group"><p class="section-label">Google Drive</p><div class="card pad">${statusCard()}</div></div>
+        <p class="muted small">MYSELF ${VERSION}</p>`;
+      return;
+    }
+    const top = connected()
+      ? `<div class="group">
+          <div class="row"><button class="btn primary" data-action="sync-now">${svg(ICONS.sync)}Sync now</button></div>
+          ${meta.link ? `<a class="btn wide" href="${esc(meta.link)}" target="_blank" rel="noopener">${svg(ICONS.link)}Open the file in Google Drive</a>` : ''}
+          <p class="msg" id="set-msg" role="status"></p>
+          <p class="muted small">Your log is one file in your own Google Drive, the same on every phone or computer that opens MYSELF with your Google account. Google Drive also keeps a copy each week next to the file (the last 8)${meta.lastBackup ? `, the latest from ${dayText(meta.lastBackup)}` : ''}.</p>
+        </div>
+        <div class="group"><button class="btn wide danger" data-action="disconnect">Stop using Google Drive</button></div>`
+      : `<div class="group">
+          <button class="btn primary wide" data-action="connect">Continue with Google</button>
+          <p class="msg" id="set-msg" role="status"></p>
+          <p class="muted small">Choose your Google account. If Google asks, tick the box that lets MYSELF use its own files in your Google Drive.</p>
+          <p class="muted small">It's the same Google sign-in as your Savings Tracker, GymBro and Glosor. MYSELF only sees the files these apps made, never the rest of your Drive. Your log goes in ${esc(drive.where)}.</p>
+        </div>`;
+    body.innerHTML = `
       <div class="group"><p class="section-label">Google Drive</p><div class="card pad" id="status-card">${statusCard()}</div></div>
+      ${top}
       <div class="group">
-        <label class="field"><span class="section-label">Web app URL</span>
-          <input id="set-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(settings.url)}"></label>
-        <label class="field"><span class="section-label">Passphrase</span>
-          <span class="pass"><input id="set-key" class="masked" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(settings.key)}"><button class="btn small" data-action="toggle-key" aria-pressed="false">Show</button></span></label>
-        <div class="row"><button class="btn primary" data-action="connect">${connected() ? 'Save and sync' : 'Connect'}</button>${connected() ? '<button class="btn" data-action="sync-now">Sync now</button>' : ''}</div>
-        <p class="msg" id="set-msg" role="status"></p>
-      </div>
-      <details class="how card pad"${connected() ? '' : ' open'}>
-        <summary>How to connect Google Drive ${svg(ICONS.right)}</summary>
-        <ol class="steps">
-          <li>Tap <b>Copy script</b>. It copies a small Google script with your own passphrase already in it.<br><button class="btn small" data-action="copy-script">Copy script</button></li>
-          <li>Open <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> and tap <b>New project</b>. On iPhone, tap <b>aA</b> in Safari and choose <b>Request Desktop Website</b> first.</li>
-          <li>Select everything in the editor, paste, and tap <b>Save</b>.</li>
-          <li>Tap <b>Deploy</b>, then <b>New deployment</b>, and choose <b>Web app</b>. Set <b>Who has access</b> to <b>Anyone</b> and tap <b>Deploy</b>. Allow access when Google asks. It warns that the app isn't verified because it's your own script: tap <b>Advanced</b>, then <b>Go to MYSELF</b>.</li>
-          <li>Copy the <b>Web app URL</b>, paste it above and tap <b>Connect</b>.</li>
-        </ol>
-      </details>
-      <div class="group">
-        <p class="muted small">Your log stays on this phone and in one file in your Google Drive: My Drive › MYSELF › MYSELF-data.json. It isn't sent anywhere else.</p>
+        <p class="muted small">Everything is saved on this phone first, so MYSELF works without a connection${connected() ? ' and saves to Google Drive when it can' : ''}. Google's sign-in lasts about an hour: after that, your first tap in MYSELF signs in again (a Google window may flash for a second).</p>
         <p class="muted small">MYSELF ${VERSION}</p>
       </div>`;
   }
@@ -686,7 +869,6 @@
 
   function openSettings() {
     sheetOpen = true;
-    loadScriptTemplate();
     renderSettings();
     const sheet = $('.sheet');
     const back = $('.sheet-backdrop');
@@ -707,78 +889,42 @@
     render();
   }
 
-  const URL_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/;
-  async function connectDrive() {
-    const url = $('#set-url').value.trim().replace(/\/+$/, '');
-    const key = $('#set-key').value.trim();
-    if (!URL_RE.test(url)) { setMsg('Paste the Web app URL from Apps Script. It starts with https://script.google.com/macros/s/ and ends with /exec.', 'error'); return; }
-    if (!key) { setMsg('Enter the passphrase from your script, or tap Copy script to make one.', 'error'); return; }
-    if (url !== settings.url || key !== settings.key) { settings.fileUrl = ''; settings.lastSync = ''; }
-    settings.url = url;
-    settings.key = key;
-    saveSettings();
-    setMsg('Connecting…');
-    const r = await runSync({ all: true });
-    renderSettings();
-    $('#set-key').value = key;
-    if (r.ok) { setMsg(`Connected. ${plural(r.count, 'day')} saved in your Drive file.`, 'ok'); toast('Connected to Google Drive'); } else setMsg(r.message, r.code === 'busy' ? '' : 'error');
-  }
-
-  async function syncNow() {
-    setMsg('Syncing…');
-    const r = await runSync({ all: true });
-    renderStatusCard();
-    if (r.ok) setMsg(`Synced. ${plural(r.count, 'day')} in your Drive file.`, 'ok');
-    else setMsg(r.message, r.code === 'busy' ? '' : 'error');
-  }
-
-  function makePassphrase() {
-    const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
-    const bytes = new Uint8Array(14);
-    crypto.getRandomValues(bytes);
-    return 'myself-' + Array.from(bytes, (b) => abc[b % abc.length]).join('');
-  }
-  function legacyCopy(text) {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
-    document.body.appendChild(ta);
-    ta.select();
-    ta.setSelectionRange(0, text.length);
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-    ta.remove();
-    return ok;
-  }
-  function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(() => true, () => legacyCopy(text));
-    return Promise.resolve(legacyCopy(text));
-  }
-  function copyScript(btn) {
-    const input = $('#set-key');
-    let key = input.value.trim();
-    if (!key) {
-      key = makePassphrase();
-      input.value = key;
-    }
-    if (!connected()) { settings.key = key; saveSettings(); }
-    if (!scriptTemplate) { setMsg('Could not load the script. Check your connection and try again.', 'error'); loadScriptTemplate(); return; }
-    const safe = key.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    const text = scriptTemplate.replace(/const PASSPHRASE = '[^']*';/, `const PASSPHRASE = '${safe}';`);
-    copyText(text).then((ok) => {
-      if (ok) { setMsg('Script copied, with your passphrase in it. Now open script.google.com.', 'ok'); toast('Script copied'); return; }
-      setMsg('Could not copy by itself. Select all the text below and copy it.', 'error');
-      const li = btn.closest('li');
-      if (li && !$('.script-box', li)) li.insertAdjacentHTML('beforeend', `<textarea class="script-box" readonly rows="6">${esc(text)}</textarea>`);
+  async function confirmDisconnect() {
+    const ok = await ask({
+      title: 'Stop using Google Drive?',
+      message: 'Your log stays on this phone, and the file in Google Drive isn\'t deleted. You can connect again later.',
+      buttons: [{ text: 'Stop', value: true, style: 'destructive' }, { text: 'Cancel', value: false, style: 'bold' }]
     });
+    if (!ok) return;
+    disconnect();
+    renderSettings();
+    toast('Now saving on this phone only');
   }
-  function toggleKey(btn) {
-    const input = $('#set-key');
-    const show = input.classList.contains('masked');
-    input.classList.toggle('masked', !show);
-    btn.textContent = show ? 'Hide' : 'Show';
-    btn.setAttribute('aria-pressed', String(show));
+
+  // ---------- Dialog ----------
+  let dialogOpen = false;
+  /** An iOS-style alert. Resolves to the value of the button tapped. */
+  function ask({ title, message, buttons }) {
+    return new Promise((resolve) => {
+      dialogOpen = true;
+      if (isTyping()) document.activeElement.blur();
+      const wrap = document.createElement('div');
+      wrap.className = 'alert-wrap';
+      wrap.innerHTML = `<div class="alert" role="alertdialog" aria-modal="true" aria-labelledby="alert-t" aria-describedby="alert-m">
+        <div class="alert-text"><h3 id="alert-t">${esc(title)}</h3><p id="alert-m">${esc(message)}</p></div>
+        <div class="alert-buttons">${buttons.map((b, i) => `<button data-i="${i}" class="${b.style || ''}">${esc(b.text)}</button>`).join('')}</div></div>`;
+      wrap.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-i]');
+        if (!btn) return;
+        e.stopPropagation();
+        wrap.classList.remove('show');
+        dialogOpen = false;
+        setTimeout(() => wrap.remove(), 200);
+        resolve(buttons[Number(btn.dataset.i)].value);
+      });
+      document.body.appendChild(wrap);
+      requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.add('show')));
+    });
   }
 
   let toastTimer = 0;
@@ -821,10 +967,20 @@
         ui.open = el.dataset.key === todayKey() ? periodForNow() : ui.statsPeriod;
         render({ top: true });
         break;
-      case 'connect': connectDrive(); break;
-      case 'sync-now': syncNow(); break;
-      case 'copy-script': copyScript(el); break;
-      case 'toggle-key': toggleKey(el); break;
+      case 'sync-tap':
+        if (!connected()) { openSettings(); break; }
+        syncFromTap().then((msg) => toast(msg || sync.text));
+        break;
+      case 'connect': connect(); break;
+      case 'sync-now':
+        setMsg('Syncing…');
+        syncFromTap().then((msg) => {
+          if (msg) setMsg(msg, 'error');
+          else if (sync.state === 'error' || sync.state === 'retry') setMsg(sync.text, 'error');
+          else setMsg(sync.state === 'synced' ? 'Synced.' : sync.text, sync.state === 'synced' ? 'ok' : '');
+        });
+        break;
+      case 'disconnect': confirmDisconnect(); break;
       default: break;
     }
   });
@@ -836,7 +992,7 @@
     const pid = ta.dataset.period;
     const k = ui.date;
     const value = ta.value;
-    const day = changeDay(k, (d) => { d[pid].note = value; });
+    const day = commit({ type: 'note', day: k, period: pid, note: value });
     refreshHead(pid, k, day);
   });
 
@@ -867,28 +1023,74 @@
     }, 60);
   });
 
+  // Google's permission runs out after about an hour, and its sign-in window may only open from a tap. So
+  // when it has, the first tap anywhere signs in again and syncs, once (not taps on fields, the settings
+  // sheet or a dialog). If that doesn't work, the sync button at the top is there.
+  let touchAt = null;
+  function signInOnTap(ev) {
+    if (!autoSignIn || !needsTap() || navigator.onLine === false || !drive.tapReady) return;
+    if (ev.target.closest && ev.target.closest('.sync-btn, input, textarea, select, .sheet, .sheet-backdrop, .alert-wrap')) return;
+    autoSignIn = false;
+    syncFromTap().then((msg) => { if (needsTap() && /blocked/.test(msg || '')) autoSignIn = true; });
+  }
+  document.addEventListener('touchstart', (ev) => { const t = ev.touches[0]; touchAt = t ? [t.clientX, t.clientY] : null; }, { capture: true, passive: true });
+  document.addEventListener('touchend', (ev) => {
+    const t = ev.changedTouches[0];
+    if (t && touchAt && Math.hypot(t.clientX - touchAt[0], t.clientY - touchAt[1]) < 10) signInOnTap(ev);
+  }, true);
+  document.addEventListener('click', signInOnTap, true);
+
+  // New versions: the service worker installs them in the background; MYSELF switches at a quiet moment.
+  const canUseSW = 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
+  const hadController = canUseSW && Boolean(navigator.serviceWorker.controller);
+  let swReg = null;
+  let updateReady = false;
+  function reloadIfQuiet() {
+    if (!updateReady || isTyping() || sheetOpen || dialogOpen || document.visibilityState !== 'visible') return;
+    persist(true);
+    location.reload();
+  }
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       ui.followToday = ui.date === todayKey();
-      flushOnHide();
+      persist(true);
+      // the app is being put away: send what's waiting now (if iOS cuts it off, it's sent next time)
+      if (connected() && meta.pending.length && drive.tokenValid()) runSync();
       return;
     }
+    autoSignIn = true;
     const tk = todayKey();
     if (ui.followToday && ui.date !== tk) {
       ui.date = tk;
       ui.open = periodForNow();
       if (!isTyping()) render({ top: true });
     }
-    if (connected() && Date.now() - sync.lastAttempt > 15000) runSync();
+    setStatus();
+    updateSyncUI();
+    syncIfStale();
+    if (swReg) swReg.update().catch(() => {});
+    reloadIfQuiet();
   });
-  window.addEventListener('pagehide', flushOnHide);
-  window.addEventListener('online', () => { if (connected()) runSync(); });
-  window.addEventListener('offline', () => { if (connected() && !sync.busy) { sync.status = 'offline'; updateSyncUI(); } });
+  window.addEventListener('pagehide', () => persist(true));
+  window.addEventListener('online', () => {
+    if (drive) drive.warmUp();
+    if (!sync.busy) { setStatus(); updateSyncUI(); }
+    syncIfStale();
+  });
+  window.addEventListener('offline', () => { if (!sync.busy) { setStatus(); updateSyncUI(); } });
 
   // ---------- Start ----------
+  setStatus();
   render({ top: true });
+  if (drive) drive.warmUp();
   if (connected()) runSync();
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  if (canUseSW) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) { updateReady = true; reloadIfQuiet(); } });
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').then((reg) => { swReg = reg; }).catch(() => {});
+      // MYSELF 1.0's offline copy (its worker can re-make it just before 2.0 takes over)
+      if (window.caches) caches.delete('myself-v1').catch(() => {});
+    });
   }
 })();
