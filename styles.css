@@ -106,6 +106,12 @@ h2 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; }
 .banner b { display: block; font-size: 15px; line-height: 20px; color: var(--text); }
 .banner span.t { flex: 1; min-width: 0; font-size: 13px; line-height: 18px; color: var(--text-2); }
 
+/* Yesterday not logged */
+.banner.nudge { padding: 0; gap: 0; }
+.nudge-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 4px 12px 12px; text-align: left; }
+.nudge-x { flex: none; width: 44px; height: 44px; margin-right: 6px; display: grid; place-items: center; border-radius: 50%; color: var(--text-2); }
+.nudge-x svg { width: 18px; height: 18px; }
+
 .periods { display: flex; flex-direction: column; gap: 14px; }
 .period { scroll-margin: calc(var(--safe-top) + 12px) 0 calc(var(--tabbar) + var(--safe-bottom) + 16px); }
 .period-head {
@@ -130,7 +136,7 @@ h2 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; }
 .period-pad { padding: 4px 14px 16px; display: flex; flex-direction: column; gap: 18px; }
 
 /* Feelings */
-.feelings { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 4px; }
+.feelings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 6px; }
 .feel { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .feel-c {
   position: relative; width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center;
@@ -175,7 +181,7 @@ h2 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; }
 /* Tab bar */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: flex; justify-content: center; gap: 88px;
+  display: flex; justify-content: center; gap: 40px;
   padding: 6px 0 calc(var(--safe-bottom) + 6px);
   background: rgba(22, 22, 24, 0.86);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -221,7 +227,7 @@ body.typing .tabbar { transform: translateY(110%); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 10px; height: 10px; border-radius: 3px; }
 .legend svg { width: 12px; height: 12px; }
-.cal-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
+.cal-note, .chart-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
 
 .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .band { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
@@ -334,3 +340,62 @@ body.typing .tabbar { transform: translateY(110%); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* Stats: the month in short */
+.sum-list { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 21px; }
+.sum-list li::marker { color: var(--text-2); }
+
+/* Notes */
+.search { position: relative; display: flex; align-items: center; }
+.search > svg { position: absolute; left: 12px; width: 18px; height: 18px; color: var(--text-2); pointer-events: none; }
+.search input {
+  width: 100%; height: 40px; padding: 0 40px 0 38px; border: 0; border-radius: 12px;
+  background: var(--card); color: var(--text); font-size: 16px; -webkit-appearance: none; appearance: none;
+}
+.search input::-webkit-search-cancel-button { display: none; }
+.search input::placeholder { color: var(--text-2); }
+.search-x { position: absolute; right: 2px; width: 38px; height: 38px; display: grid; place-items: center; color: var(--text-2); }
+.search-x svg { width: 16px; height: 16px; }
+.note-list { display: flex; flex-direction: column; gap: 10px; }
+.note-item { width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 14px; text-align: left; }
+.ni-top { display: flex; align-items: center; gap: 10px; }
+.ni-top .tile { width: 30px; height: 30px; border-radius: 8px; }
+.ni-top .tile svg { width: 17px; height: 17px; }
+.ni-when { flex: 1; min-width: 0; font-size: 14px; line-height: 19px; font-weight: 600; }
+.ni-text {
+  font-size: 15px; line-height: 21px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden;
+}
+.ni-feel { font-size: 13px; line-height: 18px; color: var(--text-2); }
+mark { background: rgba(255, 214, 10, 0.35); color: inherit; border-radius: 3px; }
+
+/* Settings: usual WFH days and the lock */
+.row-title { display: block; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--text); }
+.daypick { display: flex; gap: 8px; }
+.daypick button {
+  flex: 1 1 0; min-height: 40px; border-radius: 10px; background: var(--card-2);
+  font-size: 14px; font-weight: 600; color: #D1D1D6; transition: background-color 0.2s, color 0.2s;
+}
+.daypick button[aria-pressed="true"] { background: #64D2FF; color: #000000; }
+.switch-row { display: flex; align-items: center; gap: 12px; }
+.switch-row > div { flex: 1; min-width: 0; }
+.switch { flex: none; position: relative; width: 51px; height: 31px; border-radius: 16px; background: #39393D; transition: background-color 0.2s; }
+.switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
+  background: #FFFFFF; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); transition: transform 0.2s;
+}
+.switch[aria-checked="true"] { background: var(--ok); }
+.switch[aria-checked="true"]::after { transform: translateX(20px); }
+
+/* Lock screen */
+.lock {
+  position: fixed; inset: 0; z-index: 60; background: var(--bg);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  padding: calc(var(--safe-top) + 24px) 32px calc(var(--safe-bottom) + 24px); text-align: center;
+}
+.lock .wordmark { position: absolute; top: calc(var(--safe-top) + 18px); left: 0; right: 0; }
+.lock-icon { width: 64px; height: 64px; border-radius: 18px; background: var(--card); display: grid; place-items: center; color: var(--text); }
+.lock-icon svg { width: 30px; height: 30px; }
+.lock .btn { min-width: 240px; }
+.lock-help { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 300px; }
+.link-btn { min-height: 44px; padding: 0 8px; font-size: 15px; color: #0A84FF; }

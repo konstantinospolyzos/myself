@@ -2,9 +2,12 @@
 
 A simple, dark, iPhone-style log of how you feel in the **morning**, at **work**, **after work** and at **night**, so you can see how work affects the rest of your day.
 
-- Four parts of the day, each with 10 feelings (pick as many as you like) and a note: Morning, Work, After Work and Night on work days; Morning, Afternoon, Evening and Night on weekends, vacation days and holidays
-- Work: mark **Office**, **WFH** or **Vacation / holiday**
-- Stats: a calendar painted from Great to Rough for the part of the day you choose, a day-by-day view, three charts of your average mood through the day (office days, WFH days and days off), and your most logged feelings
+- Four parts of the day, each with 12 feelings (pick as many as you like) and a note: Morning, Work, After Work and Night on work days; Morning, Afternoon, Evening and Night on days off and sick days
+- Each day is **Office**, **WFH**, **Day off** or **Sick**. Weekends and Swedish public holidays (plus Christmas Eve, Midsummer Eve and New Year's Eve) are days off by themselves, and your **usual WFH days** (Settings) start as WFH
+- If yesterday isn't fully logged, Today offers to add it
+- Stats: the month in a few sentences, a calendar painted from Great to Rough for the part of the day you choose, a day-by-day view, charts of your average mood through the day (office days, WFH days, days off, and sick days when there are any), your mood by weekday over the last 12 weeks, and your most logged feelings
+- Notes: every note in one list, newest first, with search
+- Face ID lock (Settings): MYSELF asks for Face ID when it opens and after a minute away
 - Works offline. Everything is saved on the phone first and synced to **one JSON file in your Google Drive**
 
 ## Put it on your iPhone
@@ -25,7 +28,7 @@ That's all. MYSELF uses the same Google sign-in as the Savings Tracker, GymBro a
 ## How syncing works
 
 - Local first: the log lives in the phone's storage, so the app works fully offline.
-- Every change is an operation (a feeling on or off, a note, the day type). It's applied at once and queued.
+- Every change is an operation (a feeling on or off, a note, the day type, the usual WFH days). It's applied at once and queued.
 - About 1 second after a change, when the app comes back to the front, and when the connection comes back, MYSELF syncs. It downloads the Drive file if another device changed it, replays the queued changes on top and uploads the result, so two devices never overwrite each other.
 - The first time a phone connects: if both the phone and Drive have a log, MYSELF asks whether to combine them, keep Drive's or keep the phone's. If only one side has a log, that one is used.
 - Once a week, a copy of the file is saved next to it (`myself-backup-YYYY-MM-DD.json`), keeping the last 8.
@@ -39,6 +42,7 @@ That's all. MYSELF uses the same Google sign-in as the Savings Tracker, GymBro a
   "app": "MYSELF",
   "version": 1,
   "updated": "2026-12-12T15:22:05.123Z",
+  "prefs": { "wfh": [ { "from": "", "days": [5], "set": "2026-12-13" } ] },
   "days": {
     "2026-12-11": {
       "dayType": "wfh",
@@ -52,9 +56,11 @@ That's all. MYSELF uses the same Google sign-in as the Savings Tracker, GymBro a
 }
 ```
 
-Feelings: `excited`, `happy`, `ok`, `sad`, `frustrated`, `light-stress`, `too-stressed`, `brainfog`, `stress-headache`, `panic-attack`.
-Day types: `office`, `wfh`, `off` (vacation or bank holiday). A weekday with no day type counts as office, a weekend as a day off.
-On a day off, `work` holds the afternoon and `afterWork` the evening. They're the same two places, so changing a day's type never hides anything already logged.
+Feelings: `excited`, `happy`, `relaxed`, `ok`, `tired`, `sad`, `frustrated`, `light-stress`, `too-stressed`, `brainfog`, `stress-headache`, `panic-attack`.
+Day types: `office`, `wfh`, `off` (vacation or holiday), `sick`. With no day type, a weekend or Swedish holiday counts as a day off, a usual WFH day as WFH, and any other weekday as office.
+On a day off or sick day, `work` holds the afternoon and `afterWork` the evening. They're the same two places, so changing a day's type never hides anything already logged.
+Usual WFH days (`prefs.wfh`): each rule counts from its `from` date (`""` = from the start), so changing them later doesn't change earlier days. Days are 1 (Monday) to 5 (Friday).
+Nothing is dropped: a feeling or day type this version doesn't know (from a newer version on another device) and any extra fields are kept as they are. Unknown feelings wait in an `other` list next to `feelings`.
 
 ## Files
 
@@ -62,6 +68,7 @@ On a day off, `work` holds the afternoon and `afterWork` the evening. They're th
 | --- | --- |
 | `index.html`, `styles.css`, `app.js` | The app |
 | `drive.js` | Google sign-in and the Google Drive connector |
+| `lock.js` | The Face ID lock (a passkey on the phone, checked with Face ID) |
 | `config.js` | The Google client ID |
 | `sw.js`, `manifest.webmanifest` | Offline support and Add to Home Screen |
 | `icons/` | App icon |

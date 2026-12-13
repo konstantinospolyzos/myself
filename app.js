@@ -5,18 +5,21 @@
    (The same way as GymBro, Glosor and the Savings Tracker.) */
 import { CONFIG } from './config.js';
 import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName } from './drive.js';
+import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
 
 (() => {
   'use strict';
 
-  const VERSION = '2.2';
+  const VERSION = '2.3';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
   const FEELINGS = [
     { id: 'excited', label: 'Excited', color: '#FFD60A', score: 2, d: FACE + 'M7.8 10.2q1.2-1.6 2.4 0M13.8 10.2q1.2-1.6 2.4 0M7.5 13.5h9a4.5 4.5 0 0 1-9 0Z' },
     { id: 'happy', label: 'Happy', color: '#30D158', score: 1.2, d: FACE + 'M9 10h.01M15 10h.01M8.5 14a4 4 0 0 0 7 0' },
+    { id: 'relaxed', label: 'Relaxed', color: '#9AA8FF', score: 1, d: FACE + 'M7.8 9.8q1.2 1.3 2.4 0M13.8 9.8q1.2 1.3 2.4 0M9.2 14.6q2.8 2 5.6 0' },
     { id: 'ok', label: 'OK', color: '#66D4CF', score: 0.3, d: FACE + 'M9 10h.01M15 10h.01M9 15h6' },
+    { id: 'tired', label: 'Tired', color: '#D4A373', score: -0.7, d: FACE + 'M7.6 10.6h2.8M13.6 10.6h2.8M13.1 16.2a1.1 1.3 0 1 1-2.2 0 1.1 1.3 0 1 1 2.2 0M19 1.5h3l-3 3h3' },
     { id: 'sad', label: 'Sad', color: '#5AC8FA', score: -1, d: FACE + 'M7.6 8.8 10 7.8M14 7.8l2.4 1M9 11.2h.01M15 11.2h.01M9 16.5a3.5 3.5 0 0 1 6 0' },
     { id: 'frustrated', label: 'Frustrated', color: '#FF453A', score: -1.3, d: FACE + 'M7.6 8 10 9.2M14 9.2l2.4-1.2M9 11.6h.01M15 11.6h.01M8.8 16.2l1.6-1 1.6 1 1.6-1 1.6 1' },
     { id: 'light-stress', label: 'Light stress', color: '#FFB340', score: -0.5, d: FACE + 'M9 10h.01M15 10h.01M8.5 15.5q1.75-1.5 3.5 0t3.5 0' },
@@ -38,8 +41,10 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   const DAY_TYPES = [
     { id: 'office', label: 'Office' },
     { id: 'wfh', label: 'WFH' },
-    { id: 'off', label: 'Vacation / holiday' }
+    { id: 'off', label: 'Day off' },
+    { id: 'sick', label: 'Sick' }
   ];
+  const WORK_TYPES = ['office', 'wfh'];
   // A day's colour is the average of the feelings logged for it.
   const LEVELS = [
     { name: 'Great', color: '#30D158', min: 1.5 },
@@ -62,7 +67,13 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     stats: 'M8 2v4M16 2v4M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01',
     house: 'M3 10.5 12 3l9 7.5M5 9v11h14V9',
     sun: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22',
-    check: 'M5 12.5 9.5 17 19 7.5'
+    check: 'M5 12.5 9.5 17 19 7.5',
+    thermo: 'M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z',
+    notes: 'M2 6h4M2 10h4M2 14h4M2 18h4M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM9.5 8h5M9.5 12H16M9.5 16H14',
+    search: 'M21 21l-4.3-4.3M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
+    x: 'M18 6 6 18M6 6l12 12',
+    lock: 'M7 11V7a5 5 0 0 1 10 0v4M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z',
+    faceId: 'M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01M12 9v3h-1'
   };
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -78,6 +89,43 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   const todayKey = () => keyOf(new Date(Date.now() - 4 * 3600 * 1000)); // a day lasts until 4 am
   const weekStart = (d) => addDays(d, -((d.getDay() + 6) % 7));
   const isWeekend = (k) => { const g = fromKey(k).getDay(); return g === 0 || g === 6; };
+
+  // Swedish public holidays, plus Christmas Eve, Midsummer Eve and New Year's Eve: days off by themselves
+  function easter(y) {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+    const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const n = h + l - 7 * m + 114;
+    return new Date(y, Math.floor(n / 31) - 1, (n % 31) + 1);
+  }
+  const holidayCache = {};
+  function holidaysOf(y) {
+    if (holidayCache[y]) return holidayCache[y];
+    const out = {};
+    const add = (d, name) => { out[keyOf(d)] = name; };
+    const firstFrom = (month, day, weekday) => { for (let i = 0; i < 7; i++) { const d = new Date(y, month, day + i); if (d.getDay() === weekday) return d; } return null; };
+    const e = easter(y);
+    add(new Date(y, 0, 1), 'New Year\'s Day');
+    add(new Date(y, 0, 6), 'Epiphany');
+    add(addDays(e, -2), 'Good Friday');
+    add(e, 'Easter Sunday');
+    add(addDays(e, 1), 'Easter Monday');
+    add(new Date(y, 4, 1), 'May Day');
+    add(addDays(e, 39), 'Ascension Day');
+    add(addDays(e, 49), 'Whit Sunday');
+    add(new Date(y, 5, 6), 'National Day');
+    const midsummerEve = firstFrom(5, 19, 5);           // the Friday from 19 to 25 June
+    add(midsummerEve, 'Midsummer Eve');
+    add(addDays(midsummerEve, 1), 'Midsummer Day');
+    add(firstFrom(9, 31, 6), 'All Saints\' Day');      // the Saturday from 31 October to 6 November
+    add(new Date(y, 11, 24), 'Christmas Eve');
+    add(new Date(y, 11, 25), 'Christmas Day');
+    add(new Date(y, 11, 26), 'Boxing Day');
+    add(new Date(y, 11, 31), 'New Year\'s Eve');
+    holidayCache[y] = out;
+    return out;
+  }
+  const holidayName = (k) => holidaysOf(Number(k.slice(0, 4)))[k] || null;
   const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`; };
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const svg = (d, cls = '', extra = '') => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra ? ' ' + extra : ''}><path d="${d}"/></svg>`;
@@ -87,32 +135,54 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   // ---------- Saved data ----------
   // Everything lives on the phone first, so MYSELF works offline. With Google Drive connected, each change
   // is also queued (meta.pending) as an operation, replayed by the next sync on the newest Drive file.
-  const STORE = { data: 'myself.data', meta: 'myself.meta', base: 'myself.cloudCopy', settings: 'myself.settings' };
+  // (the copy of the Drive file is kept under a new name in 2.3: one written by an older version could miss
+  // the newer kinds of entries, so 2.3 reads the file once again instead of trusting it)
+  const STORE = { data: 'myself.data', meta: 'myself.meta', base: 'myself.cloudCopy2', settings: 'myself.settings' };
   const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
+  // Nothing is ever dropped: a feeling or day type this version doesn't know (from a newer MYSELF on another
+  // device) and any extra fields are kept as they are, so an older copy of the app never deletes them.
+  // Unknown feelings wait in "other" next to "feelings"; a version that knows them moves them back.
   function normalizeDay(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
-    const day = {
-      dayType: DAY_TYPES.some((t) => t.id === src.dayType) ? src.dayType : null,
+    const day = Object.assign({}, src, {
+      dayType: typeof src.dayType === 'string' && src.dayType ? src.dayType : null,
       updated: typeof src.updated === 'string' ? src.updated : ''
-    };
+    });
     PERIODS.forEach((p) => {
       const e = src[p.id] && typeof src[p.id] === 'object' ? src[p.id] : {};
       const ids = [];
-      (Array.isArray(e.feelings) ? e.feelings : []).forEach((id) => {
+      const other = [];
+      [].concat(Array.isArray(e.feelings) ? e.feelings : [], Array.isArray(e.other) ? e.other : []).forEach((id) => {
+        if (typeof id !== 'string') return;
         const real = FEELING[id] ? id : ALIASES[id];
-        if (real && !ids.includes(real)) ids.push(real);
+        if (real) { if (!ids.includes(real)) ids.push(real); } else if (!other.includes(id)) other.push(id);
       });
-      day[p.id] = { feelings: ids, note: typeof e.note === 'string' ? e.note : '' };
+      const part = Object.assign({}, e, { feelings: ids, note: typeof e.note === 'string' ? e.note : '' });
+      if (other.length) part.other = other; else delete part.other;
+      day[p.id] = part;
     });
     return day;
   }
-  /** A log from the phone, from Drive or from MYSELF 1.0, in today's shape */
+  /** Settings that belong with the log (so every device agrees): the usual WFH days. Each rule counts from
+   *  its date on ('' = from the start), so changing them later doesn't change earlier days. */
+  function normalizePrefs(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const byFrom = {};
+    (Array.isArray(src.wfh) ? src.wfh : []).forEach((r) => {
+      if (!r || typeof r !== 'object' || typeof r.from !== 'string' || !(r.from === '' || DAY_KEY.test(r.from))) return;
+      const days = Array.from(new Set((Array.isArray(r.days) ? r.days : []).filter((n) => Number.isInteger(n) && n >= 1 && n <= 5))).sort();
+      byFrom[r.from] = { from: r.from, days, set: typeof r.set === 'string' ? r.set : '' };
+    });
+    const wfh = Object.keys(byFrom).sort().map((f) => byFrom[f]);
+    return Object.assign({}, src, { wfh });
+  }
+  /** A log from the phone, from Drive or from an older MYSELF, in today's shape */
   function normalizeData(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const days = {};
     if (src.days && typeof src.days === 'object') Object.keys(src.days).forEach((k) => { if (DAY_KEY.test(k)) days[k] = normalizeDay(src.days[k]); });
-    return { app: 'MYSELF', version: 1, updated: typeof src.updated === 'string' ? src.updated : '', days };
+    return Object.assign({}, src, { app: 'MYSELF', version: 1, updated: typeof src.updated === 'string' ? src.updated : '', prefs: normalizePrefs(src.prefs), days });
   }
 
   let data = normalizeData(lsGet(STORE.data));
@@ -128,6 +198,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     lsSet(STORE.settings, settings);
   }
   lsDel('myself.dirty');
+  lsDel('myself.cloudCopy');
 
   let saveTimer = 0;
   function persist(now) {
@@ -147,8 +218,14 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
 
   const getDay = (k) => normalizeDay(data.days[k]);
 
-  /** One change, as an operation: { type: 'feeling' | 'note' | 'dayType', day, at, ... }. Pure: returns new data. */
+  /** One change, as an operation: { type: 'feeling' | 'note' | 'dayType', day, at, ... } or
+   *  { type: 'wfhDays', from, days, set, at }. Pure: returns new data. */
   function applyOp(d, op) {
+    if (op && op.type === 'wfhDays') {
+      if (typeof op.from !== 'string' || !(op.from === '' || DAY_KEY.test(op.from)) || !Array.isArray(op.days)) return d;
+      const rules = d.prefs.wfh.filter((r) => r.from !== op.from).concat([{ from: op.from, days: op.days, set: op.set || '' }]);
+      return Object.assign({}, d, { prefs: normalizePrefs(Object.assign({}, d.prefs, { wfh: rules })) });
+    }
     if (!op || !DAY_KEY.test(op.day)) return d;
     const day = normalizeDay(d.days[op.day]);
     const period = PERIODS.some((p) => p.id === op.period) ? op.period : null;
@@ -191,7 +268,29 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   const levelFor = (v) => LEVELS.find((l) => v >= l.min);
   const levelOf = (ids) => (ids.length ? levelFor(avgScore(ids)) : null);
   const allIds = (day) => PERIODS.reduce((a, p) => a.concat(day[p.id].feelings), []);
-  const typeOf = (k, day) => day.dayType || (isWeekend(k) ? 'off' : 'office');
+  // What kind of day it is: what you picked, or else a weekend or holiday is a day off and a weekday is an
+  // office day (or WFH on your usual WFH days)
+  const knownType = (day) => (day && DAY_TYPES.some((t) => t.id === day.dayType) ? day.dayType : null);
+  function wfhRuleFor(k) {
+    let rule = null;
+    data.prefs.wfh.forEach((r) => { if (r.from <= k) rule = r; });
+    return rule;
+  }
+  const usualWfh = (k) => { const r = wfhRuleFor(k); return Boolean(r) && r.days.includes(fromKey(k).getDay()); };
+  const wfhDaysNow = () => { const r = data.prefs.wfh[data.prefs.wfh.length - 1]; return r ? r.days : []; };
+  const autoType = (k) => (isWeekend(k) || holidayName(k) ? 'off' : usualWfh(k) ? 'wfh' : 'office');
+  const typeOf = (k, day) => knownType(day) || autoType(k);
+  /** What the day-type switch shows as picked: nothing on a weekend you haven't marked */
+  const shownType = (k, day) => knownType(day) || (isWeekend(k) ? null : autoType(k));
+  const typeLabel = (t) => DAY_TYPES.find((x) => x.id === t).label;
+  /** In front of the second part of the day: Office, WFH, Sick, a holiday's name… (nothing on a plain weekend) */
+  function typePrefix(k, day) {
+    const t = knownType(day);
+    if (t) return typeLabel(t);
+    const hol = holidayName(k);
+    if (hol) return hol;
+    return isWeekend(k) ? '' : typeLabel(autoType(k));
+  }
   // On a day off (a weekend, unless it's marked Office or WFH, or a vacation day or holiday) the middle
   // two parts of the day are the afternoon and the evening. They're kept in the same two places as Work
   // and After Work, so changing a day's type never hides anything already logged.
@@ -200,8 +299,8 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     afterWork: { name: 'Evening' }
   };
   const DAY_OFF_PERIODS = PERIODS.map((p) => (OFF_PERIODS[p.id] ? Object.assign({}, p, OFF_PERIODS[p.id]) : p));
-  const isDayOff = (k, day) => typeOf(k, day) === 'off';
-  const periodsFor = (k, day) => (isDayOff(k, day) ? DAY_OFF_PERIODS : PERIODS);
+  const isWorkDay = (k, day) => WORK_TYPES.includes(typeOf(k, day));
+  const periodsFor = (k, day) => (isWorkDay(k, day) ? PERIODS : DAY_OFF_PERIODS);
   const periodOf = (pid, k, day) => periodsFor(k, day).find((p) => p.id === pid);
   const hasFeelings = (day) => PERIODS.some((p) => day[p.id].feelings.length > 0);
   const hasNotes = (day) => PERIODS.some((p) => day[p.id].note.trim() !== '');
@@ -220,7 +319,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     Object.keys(mine.days).forEach((k) => {
       if (!days[k] || String(mine.days[k].updated) > String(days[k].updated)) days[k] = mine.days[k];
     });
-    return Object.assign({}, theirs, { days });
+    return Object.assign({}, theirs, { days, prefs: theirs.prefs.wfh.length ? theirs.prefs : mine.prefs });
   }
 
   // ---------- Google Drive sync ----------
@@ -422,6 +521,14 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     updateSyncUI();
   }
 
+  function setWfhDays(days) {
+    const rules = data.prefs.wfh;
+    const last = rules[rules.length - 1];
+    const tk = todayKey();
+    const from = !last ? '' : last.set === tk ? last.from : tk;     // changed again the same day: same rule
+    commit({ type: 'wfhDays', from, days, set: tk });
+  }
+
   function chooseLog(mine, theirs) {
     return ask({
       title: 'Which log do you want?',
@@ -462,7 +569,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   function periodForNow() {
     const h = new Date().getHours();
     const k = todayKey();
-    if (h >= 4 && h < (isDayOff(k, getDay(k)) ? 12 : 11)) return 'morning';
+    if (h >= 4 && h < (isWorkDay(k, getDay(k)) ? 11 : 12)) return 'morning';
     if (h >= 4 && h < 17) return 'work';               // Work, or the afternoon on a day off
     if (h >= 4 && h < 21) return 'afterWork';          // After Work, or the evening on a day off
     return 'night';
@@ -475,7 +582,8 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     followToday: true,
     month: { y: start.getFullYear(), m: start.getMonth() },
     statsDay: null,
-    statsPeriod: PERIODS.some((p) => p.id === settings.statsPeriod) ? settings.statsPeriod : 'morning'
+    statsPeriod: PERIODS.some((p) => p.id === settings.statsPeriod) ? settings.statsPeriod : 'morning',
+    noteQuery: ''
   };
   let sheetOpen = false;
   let renderPending = false;
@@ -486,6 +594,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     <nav class="tabbar" aria-label="Tabs">
       <button class="tab" data-action="tab" data-tab="today">${svg(ICONS.today)}<span>Today</span></button>
       <button class="tab" data-action="tab" data-tab="stats">${svg(ICONS.stats)}<span>Stats</span></button>
+      <button class="tab" data-action="tab" data-tab="notes">${svg(ICONS.notes)}<span>Notes</span></button>
     </nav>
     <div class="sheet-backdrop" data-action="close-settings" hidden></div>
     <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
@@ -497,7 +606,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
 
   function render(opts = {}) {
     const y = window.scrollY;
-    if (ui.tab === 'today') renderToday(); else renderStats();
+    if (ui.tab === 'today') renderToday(); else if (ui.tab === 'notes') renderNotes(); else renderStats();
     $$('.tab').forEach((t) => t.setAttribute('aria-current', t.dataset.tab === ui.tab ? 'page' : 'false'));
     if (opts.top) window.scrollTo(0, 0); else window.scrollTo(0, y);
     renderPending = false;
@@ -525,7 +634,8 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     const isYesterday = k === keyOf(addDays(tDate, -1));
     const year = d.getFullYear() !== tDate.getFullYear() ? ` ${d.getFullYear()}` : '';
     const title = isToday ? 'Today' : isYesterday ? 'Yesterday' : WEEKDAYS[d.getDay()];
-    const sub = `${isToday || isYesterday ? WEEKDAYS[d.getDay()] + ', ' : ''}${d.getDate()} ${MONTHS[d.getMonth()]}${year}`;
+    const hol = holidayName(k);
+    const sub = `${isToday || isYesterday ? WEEKDAYS[d.getDay()] + ', ' : ''}${d.getDate()} ${MONTHS[d.getMonth()]}${year}${hol ? ` · ${hol}` : ''}`;
     view.innerHTML = `
       ${topbar()}
       <div class="title-row">
@@ -533,6 +643,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
         ${isToday ? '' : '<button class="pill-btn" data-action="go-today">Today</button>'}
       </div>
       ${weekStrip(k)}
+      ${isToday ? nudge() : ''}
       ${connected() || !drive ? '' : `<button class="banner" data-action="open-settings">
         <span class="tile" style="background:${rgba('#FF9F0A', 0.18)};color:#FF9F0A">${svg(ICONS.cloudOff)}</span>
         <span class="t"><b>Connect Google Drive</b>Your log is saved on this phone. Connect Google Drive to have it on your computer too.</span>
@@ -561,12 +672,35 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     </div>`;
   }
 
+  /** Yesterday not (fully) logged: offer to add it, until it's done or you say not now */
+  const listText = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+  function nudge() {
+    const yk = keyOf(addDays(fromKey(todayKey()), -1));
+    if (settings.nudgeOff === yk) return '';
+    const keys = loggedKeys(data);
+    if (!keys.length || keys[0] > yk) return '';              // started with MYSELF today: nothing to catch up
+    const yd = getDay(yk);
+    const parts = periodsFor(yk, yd);
+    const missing = parts.filter((p) => !yd[p.id].feelings.length && !yd[p.id].note.trim());
+    if (!missing.length) return '';
+    const names = missing.map((p) => p.name.toLowerCase());
+    const what = missing.length === parts.length ? 'Nothing logged yesterday'
+      : `Yesterday's ${listText(names)} ${missing.length > 1 ? 'aren\'t' : 'isn\'t'} logged`;
+    return `<div class="banner nudge">
+      <button class="nudge-main" data-action="nudge" data-key="${yk}" data-period="${missing[0].id}">
+        <span class="tile" style="background:${rgba('#7D7AFF', 0.18)};color:#7D7AFF">${svg(missing[0].icon)}</span>
+        <span class="t"><b>${what}</b>Add it now, while you remember.</span>
+      </button>
+      <button class="nudge-x" data-action="nudge-off" data-key="${yk}" aria-label="Not now">${svg(ICONS.x)}</button>
+    </div>`;
+  }
+
   function summaryFor(p, k, day) {
     const names = sortIds(day[p.id].feelings).map((id) => FEELING[id].label).join(', ');
     let text = names || (k === todayKey() ? 'Not logged yet' : 'Not logged');
     if (p.id === 'work') {
-      const t = day.dayType || (isWeekend(k) ? null : 'office');
-      if (t) text = `${DAY_TYPES.find((x) => x.id === t).label} · ${text}`;
+      const pre = typePrefix(k, day);
+      if (pre) text = `${pre} · ${text}`;
     }
     if (day[p.id].note.trim()) text += ' · Note';
     return text;
@@ -580,10 +714,10 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
       <span class="feel-l">${f.label}</span></button>`;
 
   function dayTypeControl(k, day) {
-    const weekend = isWeekend(k);
-    const current = day.dayType || (weekend ? null : 'office');
-    return `<div class="stack-8"><p class="section-label">${weekend ? 'Weekend' : 'Work day'}</p>
-      <div class="seg" role="group" aria-label="Work day type">${DAY_TYPES.map((t) => `<button data-action="day-type" data-type="${t.id}" aria-pressed="${current === t.id}">${t.label}</button>`).join('')}</div></div>`;
+    const current = shownType(k, day);
+    const label = holidayName(k) || (isWeekend(k) ? 'Weekend' : 'Work day');
+    return `<div class="stack-8"><p class="section-label">${esc(label)}</p>
+      <div class="seg" role="group" aria-label="Type of day">${DAY_TYPES.map((t) => `<button data-action="day-type" data-type="${t.id}" aria-pressed="${current === t.id}">${t.label}</button>`).join('')}</div></div>`;
   }
 
   function periodCard(p, k, day) {
@@ -663,8 +797,10 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
 
   function setDayType(type) {
     const k = ui.date;
-    const day = commit({ type: 'dayType', day: k, dayType: getDay(k).dayType === type ? null : type });
-    const current = day.dayType || (isWeekend(k) ? null : 'office');
+    let next = knownType(getDay(k)) === type ? null : type;
+    if (!isWeekend(k) && next === autoType(k)) next = null;     // the day's own type: nothing to keep
+    const day = commit({ type: 'dayType', day: k, dayType: next });
+    const current = shownType(k, day);
     $$('[data-action="day-type"]', view).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.type === current)));
     refreshNames(k, day);
     refreshHead('work', k, day);
@@ -703,17 +839,19 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     const isThisMonth = y === tDate.getFullYear() && m === tDate.getMonth();
     const cells = days.map((o, i) => {
       const lv = o.day ? levelOf(o.day[period].feelings) : null;
-      const t = o.day ? o.day.dayType : null;
+      const hol = holidayName(o.k);
+      const t = o.day ? typeOf(o.k, o.day) : hol ? 'off' : null;
       const vacation = t === 'off' && !isWeekend(o.k);
-      const mark = t === 'wfh' ? ICONS.house : vacation ? ICONS.sun : '';
+      const mark = t === 'wfh' ? ICONS.house : t === 'sick' ? ICONS.thermo : vacation ? ICONS.sun : '';
       const cls = ['cal-d', lv ? 'painted' : '', o.future ? 'future' : '', o.k === tk ? 'today' : ''].filter(Boolean).join(' ');
       const style = `${i === 0 ? `grid-column:${lead + 1};` : ''}${lv ? `background:${lv.color};` : ''}`;
-      const label = `${WEEKDAYS[fromKey(o.k).getDay()]} ${o.n} ${MONTHS[m]}${lv ? ', ' + lv.name : o.future ? '' : ', not logged'}${t === 'wfh' ? ', WFH' : vacation ? ', vacation or holiday' : ''}`;
+      const label = `${WEEKDAYS[fromKey(o.k).getDay()]} ${o.n} ${MONTHS[m]}${lv ? ', ' + lv.name : o.future ? '' : ', not logged'}${t === 'wfh' ? ', WFH' : t === 'sick' ? ', sick' : vacation ? `, ${hol || 'day off'}` : ''}`;
       return `<button class="${cls}" data-action="stats-day" data-key="${o.k}" aria-pressed="${o.k === ui.statsDay}" aria-label="${label}"${o.future ? ' disabled' : ''}${style ? ` style="${style}"` : ''}>${o.n}${mark ? svg(mark, 'mk', 'stroke-width="2.8"') : ''}</button>`;
     }).join('');
     view.innerHTML = `
       ${topbar()}
       <h1>Stats</h1>
+      ${summaryCard(days, y, m)}
       <div class="stack-8"><p class="section-label">Show on calendar</p>
         <div class="seg equal" role="group" aria-label="Part of the day">${PERIODS.map((p) => `<button data-action="stats-period" data-period="${p.id}" aria-pressed="${p.id === period}">${p.name}</button>`).join('')}</div>
       </div>
@@ -727,11 +865,12 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
         </div>
         <div class="cal-week" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
         <div class="cal-grid">${cells}</div>
-        <div class="legend">${LEVELS.map((l) => `<span><i style="background:${l.color}"></i>${l.name}</span>`).join('')}<span>${svg(ICONS.house, '', 'stroke-width="2.6"')}WFH</span><span>${svg(ICONS.sun, '', 'stroke-width="2.6"')}Vacation / holiday</span></div>
+        <div class="legend">${LEVELS.map((l) => `<span><i style="background:${l.color}"></i>${l.name}</span>`).join('')}<span>${svg(ICONS.house, '', 'stroke-width="2.6"')}WFH</span><span>${svg(ICONS.sun, '', 'stroke-width="2.6"')}Day off</span><span>${svg(ICONS.thermo, '', 'stroke-width="2.6"')}Sick</span></div>
         ${OFF_PERIODS[period] ? `<p class="cal-note">On days off, ${pInfo.name} shows the ${OFF_PERIODS[period].name.toLowerCase()}.</p>` : ''}
       </section>
       ${dayDetail(ui.statsDay)}
       ${CHARTS.map((c) => moodChart(days, m, c)).join('')}
+      ${weekdayChart(y, m)}
       ${mostLogged(days, period, pInfo, m)}`;
   }
 
@@ -739,7 +878,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     if (!k) return '<section class="card pad"><p class="empty">Nothing logged this month yet.</p></section>';
     const day = getDay(k);
     const d = fromKey(k);
-    const type = day.dayType ? DAY_TYPES.find((x) => x.id === day.dayType).label : (isWeekend(k) ? 'Weekend' : 'Office');
+    const type = typePrefix(k, day) || 'Weekend';
     const rows = periodsFor(k, day).map((p) => {
       const ids = sortIds(day[p.id].feelings);
       const lv = levelOf(ids);
@@ -752,7 +891,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
       </div>`;
     }).join('');
     return `<section class="card pad stack-14" aria-label="Selected day">
-      <div class="detail-head"><h2>${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}</h2><span class="tag">${type}</span></div>
+      <div class="detail-head"><h2>${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}</h2><span class="tag">${esc(type)}</span></div>
       <div class="band" aria-hidden="true">${PERIODS.map((p) => { const lv = levelOf(day[p.id].feelings); return `<span style="background:${lv ? lv.color : '#2C2C2E'}"></span>`; }).join('')}</div>
       ${rows}
       <button class="btn wide" data-action="edit-day" data-key="${k}">${k === todayKey() ? 'Log today' : 'Edit this day'}</button>
@@ -763,7 +902,8 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   const CHARTS = [
     { id: 'office', title: 'Office days', on: 'office days', color: '#F2F2F7', periods: PERIODS },
     { id: 'wfh', title: 'WFH days', on: 'WFH days', color: '#64D2FF', periods: PERIODS },
-    { id: 'off', title: 'Days off', on: 'days off', color: '#BF5AF2', periods: DAY_OFF_PERIODS, sub: 'Weekends, vacation and holidays' }
+    { id: 'off', title: 'Days off', on: 'days off', color: '#BF5AF2', periods: DAY_OFF_PERIODS, sub: 'Weekends, vacation and holidays' },
+    { id: 'sick', title: 'Sick days', on: 'sick days', color: '#AC8E68', periods: DAY_OFF_PERIODS, onlyIfAny: true }
   ];
 
   function moodChart(days, m, c) {
@@ -771,7 +911,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     const Y = (v) => 12 + (2 - Math.max(-2, Math.min(2, v))) * 32;
     const ds = days.filter((o) => o.day && !o.future && hasFeelings(o.day) && typeOf(o.k, o.day) === c.id);
     const head = `<div><h2>${c.title}</h2><p class="subtitle small">${c.sub || 'Average mood for each part of the day'}, ${MONTHS[m]}</p></div>`;
-    if (!ds.length) return `<section class="card pad stack-12">${head}<p class="empty">Nothing logged on ${c.on} in ${MONTHS[m]}.</p></section>`;
+    if (!ds.length) return c.onlyIfAny ? '' : `<section class="card pad stack-12">${head}<p class="empty">Nothing logged on ${c.on} in ${MONTHS[m]}.</p></section>`;
     const pts = [];
     let after = null;
     c.periods.forEach((p, i) => {
@@ -798,6 +938,105 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     </section>`;
   }
 
+  const mean = (a) => a.reduce((n, v) => n + v, 0) / a.length;
+  const dayAvg = (day) => { const ids = allIds(day); return ids.length ? avgScore(ids) : null; };
+  const NOTICEABLE = 0.25;            // a difference smaller than this (on the -2.5 to 2 scale) is "about the same"
+
+  /** The month in a few plain sentences */
+  function summaryCard(days, y, m) {
+    const head = `<h2>${MONTHS[m]} at a glance</h2>`;
+    const logged = days.filter((o) => o.day && !o.future && hasFeelings(o.day));
+    if (logged.length < 3) return `<section class="card pad stack-12">${head}<p class="empty">Log a few more days to see a summary here.</p></section>`;
+    const by = { office: [], wfh: [], off: [], sick: [] };
+    logged.forEach((o) => { const t = typeOf(o.k, o.day); if (by[t]) by[t].push(o); });
+    const avgOf = (list) => mean(list.map((o) => dayAvg(o.day)));
+    const lines = [];
+    const compare = (aName, a, bName, b) => {
+      const [hiName, hi, loName, lo] = a >= b ? [aName, a, bName, b] : [bName, b, aName, a];
+      const hl = levelFor(hi).name;
+      const ll = levelFor(lo).name;
+      if (hi - lo < NOTICEABLE) return `${aName} and ${bName.toLowerCase()} felt about the same${hl === ll ? ` (${hl})` : ''}.`;
+      return `${hiName} felt better than ${loName.toLowerCase()}${hl === ll ? '' : ` (${hl} vs ${ll})`}.`;
+    };
+    if (by.office.length >= 2 && by.wfh.length >= 2) lines.push(compare('WFH days', avgOf(by.wfh), 'Office days', avgOf(by.office)));
+    const work = by.office.concat(by.wfh);
+    if (work.length >= 2 && by.off.length >= 2) lines.push(compare('Days off', avgOf(by.off), 'Work days', avgOf(work)));
+    // the best and the roughest part of the day (with at least 2 days behind it)
+    const cells = [];
+    [['office', PERIODS, 'office days'], ['wfh', PERIODS, 'WFH days'], ['off', DAY_OFF_PERIODS, 'days off']].forEach(([t, periods, on]) => {
+      periods.forEach((p) => {
+        const vals = by[t].map((o) => o.day[p.id].feelings).filter((a) => a.length).map(avgScore);
+        if (vals.length >= 2) cells.push({ v: mean(vals), text: `${p.name} on ${on}` });
+      });
+    });
+    if (cells.length >= 2) {
+      cells.sort((a, b) => a.v - b.v);
+      const lo = cells[0];
+      const hi = cells[cells.length - 1];
+      if (hi.v - lo.v >= NOTICEABLE) {
+        lines.push(`Best part of the day: ${hi.text} (${levelFor(hi.v).name}).`);
+        lines.push(`Roughest: ${lo.text} (${levelFor(lo.v).name}).`);
+      }
+    }
+    const counts = {};
+    logged.forEach((o) => { new Set(allIds(o.day)).forEach((id) => { counts[id] = (counts[id] || 0) + 1; }); });
+    const top = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || FEELING[a].order - FEELING[b].order)[0];
+    if (top) lines.push(`Most logged feeling: ${FEELING[top].label}, on ${plural(counts[top], 'day')}.`);
+    if (by.sick.length) lines.push(`${plural(by.sick.length, 'sick day')}.`);
+    // compared with the month before
+    const pm = new Date(y, m - 1, 1);
+    const prefix = `${pm.getFullYear()}-${pad(pm.getMonth() + 1)}-`;
+    const before = Object.keys(data.days).filter((k) => k.startsWith(prefix)).map((k) => dayAvg(getDay(k))).filter((v) => v !== null);
+    if (before.length >= 3) {
+      const now = avgOf(logged);
+      const was = mean(before);
+      const pName = MONTHS[pm.getMonth()];
+      lines.push(Math.abs(now - was) < NOTICEABLE ? `About the same as ${pName} overall.` : now > was ? `Better than ${pName} overall.` : `Rougher than ${pName} overall.`);
+    }
+    return `<section class="card pad stack-12">${head}<ul class="sum-list">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></section>`;
+  }
+
+  /** Average mood for each weekday, over the 12 weeks up to the end of the month shown */
+  function weekdayChart(y, m) {
+    const tk = todayKey();
+    const monthEnd = keyOf(new Date(y, m + 1, 0));
+    const endKey = monthEnd < tk ? monthEnd : tk;
+    const startKey = keyOf(addDays(fromKey(endKey), -83));
+    const vals = Array.from({ length: 7 }, () => []);
+    Object.keys(data.days).forEach((k) => {
+      if (k < startKey || k > endKey) return;
+      const v = dayAvg(getDay(k));
+      if (v !== null) vals[(fromKey(k).getDay() + 6) % 7].push(v);   // Monday first
+    });
+    const head = `<div><h2>Weekdays</h2><p class="subtitle small">Average mood for each weekday, the last 12 weeks</p></div>`;
+    if (vals.reduce((n, a) => n + a.length, 0) < 5) return `<section class="card pad stack-12">${head}<p class="empty">Log a couple of weeks to see which days feel best.</p></section>`;
+    const names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const X = (i) => 56 + (i * 244) / 6;
+    const Y = (v) => 12 + (2 - Math.max(-2, Math.min(2, v))) * 32;
+    const avgs = vals.map((a) => (a.length ? mean(a) : null));
+    const bars = avgs.map((v, i) => {
+      const x = X(i);
+      if (v === null) return `<path d="M${(x - 8).toFixed(1)} 140H${(x + 8).toFixed(1)}" stroke="#48484A" stroke-width="3" stroke-linecap="round"/>`;
+      const top = Math.min(Y(v), 136);
+      return `<rect x="${(x - 11).toFixed(1)}" y="${top.toFixed(1)}" width="22" height="${(140 - top).toFixed(1)}" rx="5" fill="${levelFor(v).color}"/>`;
+    }).join('');
+    const labels = names.map((n, i) => `<text x="${X(i).toFixed(1)}" y="162" text-anchor="middle">${n[0]}</text>`).join('');
+    const known = avgs.map((v, i) => ({ v, i })).filter((o) => o.v !== null && vals[o.i].length >= 2);
+    let note = '';
+    if (known.length >= 2) {
+      known.sort((a, b) => a.v - b.v);
+      const lo = known[0];
+      const hi = known[known.length - 1];
+      if (hi.v - lo.v >= NOTICEABLE) note = `<p class="chart-note">Best: ${names[hi.i]} (${levelFor(hi.v).name}) · Roughest: ${names[lo.i]} (${levelFor(lo.v).name})</p>`;
+    }
+    return `<section class="card pad stack-12">${head}
+      <div class="chart"><svg viewBox="0 0 326 168" role="img" aria-label="Average mood for each weekday: ${names.map((n, i) => `${n} ${avgs[i] === null ? 'not logged' : levelFor(avgs[i]).name}`).join(', ')}">
+        <path d="M44 12H312M44 76H312M44 140H312" stroke="#3A3A3C" stroke-dasharray="3 4" fill="none"/>
+        <text x="0" y="16">Great</text><text x="0" y="80">Fine</text><text x="0" y="144">Rough</text>${labels}
+        ${bars}
+      </svg></div>${note}
+    </section>`;
+  }
   function mostLogged(days, period, pInfo, m) {
     const counts = {};
     days.forEach((o) => { if (o.day) o.day[period].feelings.forEach((id) => { counts[id] = (counts[id] || 0) + 1; }); });
@@ -823,6 +1062,131 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     ui.month = { y, m };
     ui.statsDay = null;
     render();
+  }
+
+  // ---------- Notes ----------
+  const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  function shortDate(k) {
+    const d = fromKey(k);
+    const y = d.getFullYear() !== fromKey(todayKey()).getFullYear() ? ` ${d.getFullYear()}` : '';
+    return `${WEEKDAYS[d.getDay()].slice(0, 3)} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}${y}`;
+  }
+  /** Every note, newest first (the night before the morning) */
+  function noteItems() {
+    const out = [];
+    Object.keys(data.days).sort().reverse().forEach((k) => {
+      const day = getDay(k);
+      periodsFor(k, day).slice().reverse().forEach((p) => {
+        const note = day[p.id].note.trim();
+        if (note) out.push({ k, p, day, note });
+      });
+    });
+    return out;
+  }
+  function highlight(text, q) {
+    if (!q) return esc(text);
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = re.exec(text))) {
+      out += `${esc(text.slice(last, m.index))}<mark>${esc(m[0])}</mark>`;
+      last = m.index + m[0].length;
+    }
+    return out + esc(text.slice(last));
+  }
+  function noteItem(it, q) {
+    const ids = sortIds(it.day[it.p.id].feelings);
+    const lv = levelOf(ids);
+    return `<button class="card note-item" data-action="open-note" data-key="${it.k}" data-period="${it.p.id}">
+      <span class="ni-top"><span class="tile" style="background:${rgba(it.p.color, 0.18)};color:${it.p.color}">${svg(it.p.icon)}</span>
+        <span class="ni-when">${shortDate(it.k)} · ${it.p.name}</span>${lv ? `<span class="tag"><i style="background:${lv.color}"></i>${lv.name}</span>` : ''}</span>
+      <span class="ni-text">${highlight(it.note, q)}</span>
+      ${ids.length ? `<span class="ni-feel">${ids.map((id) => FEELING[id].label).join(', ')}</span>` : ''}
+    </button>`;
+  }
+  function noteList() {
+    const raw = ui.noteQuery.trim();
+    const q = fold(raw);
+    const all = noteItems();
+    if (!all.length) return '<p class="empty">No notes yet. Write one under any part of the day.</p>';
+    const items = q ? all.filter((it) => fold(`${it.note} ${it.p.name} ${it.day[it.p.id].feelings.map((id) => FEELING[id].label).join(' ')} ${shortDate(it.k)} ${holidayName(it.k) || ''}`).includes(q)) : all;
+    if (!items.length) return `<p class="empty">No notes match “${esc(raw)}”.</p>`;
+    return `<p class="muted small">${plural(items.length, 'note')}</p>${items.map((it) => noteItem(it, raw)).join('')}`;
+  }
+  function renderNotes() {
+    view.innerHTML = `
+      ${topbar()}
+      <h1>Notes</h1>
+      <div class="search">${svg(ICONS.search)}<input type="search" id="note-q" placeholder="Search notes" value="${esc(ui.noteQuery)}" autocomplete="off" autocorrect="off" enterkeyhint="search" aria-label="Search notes">
+        <button class="search-x" data-action="clear-search" aria-label="Clear the search"${ui.noteQuery ? '' : ' hidden'}>${svg(ICONS.x)}</button></div>
+      <div class="note-list" id="note-list">${noteList()}</div>`;
+  }
+  /** Open a day on Today with one part of it open, scrolled into view */
+  function openDay(k, pid) {
+    if (isTyping()) document.activeElement.blur();
+    ui.tab = 'today';
+    ui.date = k;
+    ui.open = pid;
+    render({ top: true });
+    setTimeout(() => { const c = $(`.period[data-period="${pid}"]`, view); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60);
+  }
+
+  // ---------- Face ID lock ----------
+  let lockAvailable = null;                // unknown until checked
+  let lockEl = null;
+  let hiddenAt = 0;
+  const AWAY = 60000;                      // locks again after a minute away
+  const markAwake = () => { try { sessionStorage.setItem('myself.awake', String(Date.now())); } catch (e) { /* private mode */ } };
+  const isLocked = () => Boolean(lockEl) && !lockEl.classList.contains('cover');
+  /** The lock screen (or, with cover, a blank screen while the app is in the background) */
+  function showLock(cover = false) {
+    if (!lockEl) {
+      lockEl = document.createElement('div');
+      lockEl.className = 'lock';
+      lockEl.setAttribute('role', 'dialog');
+      lockEl.setAttribute('aria-modal', 'true');
+      lockEl.setAttribute('aria-label', 'MYSELF is locked');
+      document.body.appendChild(lockEl);
+    }
+    lockEl.classList.toggle('cover', cover);
+    lockEl.innerHTML = cover ? '<span class="wordmark">MYSELF</span>' : `
+      <span class="wordmark">MYSELF</span>
+      <span class="lock-icon">${svg(ICONS.lock)}</span>
+      <h2>MYSELF is locked</h2>
+      <button class="btn primary" data-action="unlock">${svg(ICONS.faceId)}Unlock with Face ID</button>
+      <p class="msg" id="unlock-msg" role="status"></p>
+      <button class="link-btn" data-action="lock-help">Can't unlock?</button>
+      <div class="lock-help" hidden>
+        <p class="muted small">If Face ID keeps failing, set the lock up again. Your phone asks for Face ID or its passcode first, so only you can do it.</p>
+        <button class="btn" data-action="lock-reset">Set up Face ID again</button>
+      </div>`;
+    app.inert = true;
+    if (isTyping()) document.activeElement.blur();
+  }
+  function hideLock() {
+    if (lockEl) { lockEl.remove(); lockEl = null; }
+    app.inert = false;
+  }
+  function lockMsg(id, text) {
+    const el = $(id);
+    if (el) { el.textContent = text; el.className = 'msg error'; }
+  }
+  function tryUnlock() {
+    unlock().then(() => { markAwake(); hideLock(); }).catch((err) => lockMsg('#unlock-msg', err.message));
+  }
+  function resetLock() {
+    setUpLock().then(() => { markAwake(); hideLock(); toast('Face ID lock set up again'); }).catch((err) => lockMsg('#unlock-msg', err.message));
+  }
+  function toggleLock(el) {
+    if (lockOn()) {
+      turnOffLock();
+      el.setAttribute('aria-checked', 'false');
+      toast('Face ID lock is off');
+      return;
+    }
+    setUpLock().then(() => { markAwake(); el.setAttribute('aria-checked', 'true'); toast('Face ID lock is on'); })
+      .catch((err) => lockMsg('#lock-msg', err.message));
   }
 
   // ---------- Settings ----------
@@ -856,10 +1220,32 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   }
   function renderStatusCard() { const el = $('#status-card'); if (el) el.innerHTML = statusCard(); }
 
+  function workWeekGroup() {
+    const on = wfhDaysNow();
+    return `<div class="group"><p class="section-label">Work week</p>
+      <div class="card pad stack-12">
+        <div><b class="row-title">Usual WFH days</b><span class="muted small">They start as WFH, so you only tap on days that are different.</span></div>
+        <div class="daypick" role="group" aria-label="Usual WFH days">${[1, 2, 3, 4, 5].map((n) => `<button data-action="wfh-day" data-wd="${n}" aria-pressed="${on.includes(n)}" aria-label="${WEEKDAYS[n]}">${WEEKDAYS[n].slice(0, 3)}</button>`).join('')}</div>
+      </div>
+      <p class="muted small">If you change them later, the days before stay as they were. Swedish public holidays, Christmas Eve, Midsummer Eve and New Year's Eve are days off by themselves, and you can still change any day.</p>
+    </div>`;
+  }
+  function privacyGroup() {
+    const on = lockOn();
+    const row = lockAvailable === false && !on
+      ? '<div class="switch-row"><div><b class="row-title">Face ID lock</b><span class="muted small">Not available in this browser.</span></div></div>'
+      : `<div class="switch-row"><div><b class="row-title">Face ID lock</b><span class="muted small">Ask for Face ID when MYSELF opens</span></div>
+          <button class="switch" role="switch" aria-checked="${on}" aria-label="Face ID lock" data-action="lock-toggle"></button></div>`;
+    return `<div class="group"><p class="section-label">Privacy</p><div class="card pad">${row}</div>
+      <p class="msg" id="lock-msg" role="status"></p>
+      <p class="muted small">MYSELF locks when it opens and after a minute away. It uses a passkey saved in your iCloud Keychain, and it only locks MYSELF on this phone.</p></div>`;
+  }
+
   function renderSettings() {
     const body = $('#sheet-body');
     if (!drive) {
       body.innerHTML = `<div class="group"><p class="section-label">Google Drive</p><div class="card pad">${statusCard()}</div></div>
+        ${workWeekGroup()}${privacyGroup()}
         <p class="muted small">MYSELF ${VERSION}</p>`;
       return;
     }
@@ -880,6 +1266,8 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     body.innerHTML = `
       <div class="group"><p class="section-label">Google Drive</p><div class="card pad" id="status-card">${statusCard()}</div></div>
       ${top}
+      ${workWeekGroup()}
+      ${privacyGroup()}
       <div class="group">
         <p class="muted small">Everything is saved on this phone first, so MYSELF works without a connection${connected() ? ' and saves to Google Drive when it can' : ''}. Google's sign-in lasts about an hour: after that, your first tap in MYSELF signs in again (a Google window may flash for a second).</p>
         <p class="muted small">MYSELF ${VERSION}</p>
@@ -1005,11 +1393,44 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
         });
         break;
       case 'disconnect': confirmDisconnect(); break;
+      case 'open-note': openDay(el.dataset.key, el.dataset.period); break;
+      case 'clear-search': {
+        ui.noteQuery = '';
+        const q = $('#note-q');
+        if (q) { q.value = ''; q.focus(); }
+        $('#note-list').innerHTML = noteList();
+        el.hidden = true;
+        break;
+      }
+      case 'nudge': openDay(el.dataset.key, el.dataset.period); break;
+      case 'nudge-off':
+        settings.nudgeOff = el.dataset.key;
+        saveSettings();
+        el.closest('.nudge').remove();
+        break;
+      case 'wfh-day': {
+        const n = Number(el.dataset.wd);
+        const cur = wfhDaysNow();
+        const days = cur.includes(n) ? cur.filter((x) => x !== n) : cur.concat(n).sort();
+        setWfhDays(days);
+        $$('[data-action="wfh-day"]').forEach((b) => b.setAttribute('aria-pressed', String(days.includes(Number(b.dataset.wd)))));
+        break;
+      }
+      case 'lock-toggle': toggleLock(el); break;
+      case 'unlock': tryUnlock(); break;
+      case 'lock-help': el.hidden = true; $('.lock-help').hidden = false; break;
+      case 'lock-reset': resetLock(); break;
       default: break;
     }
   });
 
   view.addEventListener('input', (e) => {
+    if (e.target.id === 'note-q') {
+      ui.noteQuery = e.target.value;
+      $('#note-list').innerHTML = noteList();
+      $('.search-x').hidden = !ui.noteQuery;
+      return;
+    }
     const ta = e.target.closest('textarea[data-period]');
     if (!ta) return;
     autoGrow(ta);
@@ -1053,7 +1474,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   let touchAt = null;
   function signInOnTap(ev) {
     if (!autoSignIn || !needsTap() || navigator.onLine === false || !drive.tapReady) return;
-    if (ev.target.closest && ev.target.closest('.sync-btn, input, textarea, select, .sheet, .sheet-backdrop, .alert-wrap')) return;
+    if (ev.target.closest && ev.target.closest('.sync-btn, input, textarea, select, .sheet, .sheet-backdrop, .alert-wrap, .lock')) return;
     autoSignIn = false;
     syncFromTap().then((msg) => { if (needsTap() && /blocked/.test(msg || '')) autoSignIn = true; });
   }
@@ -1072,6 +1493,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   function reloadIfQuiet() {
     if (!updateReady || isTyping() || sheetOpen || dialogOpen || document.visibilityState !== 'visible') return;
     persist(true);
+    if (lockOn() && !lockEl) markAwake();          // just unlocked: the new version opens without asking again
     location.reload();
   }
 
@@ -1079,11 +1501,13 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     if (document.visibilityState === 'hidden') {
       ui.followToday = ui.date === todayKey();
       persist(true);
+      if (lockOn() && !isLocked()) { hiddenAt = Date.now(); markAwake(); showLock(true); }
       // the app is being put away: send what's waiting now (if iOS cuts it off, it's sent next time)
       if (connected() && meta.pending.length && drive.tokenValid()) runSync();
       return;
     }
     autoSignIn = true;
+    if (lockOn() && !isLocked()) { if (Date.now() - hiddenAt > AWAY) showLock(); else hideLock(); }
     const tk = todayKey();
     if (ui.followToday && ui.date !== tk) {
       ui.date = tk;
@@ -1107,6 +1531,12 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
   // ---------- Start ----------
   setStatus();
   render({ top: true });
+  if (lockOn()) {
+    let awake = 0;
+    try { awake = Number(sessionStorage.getItem('myself.awake') || 0); } catch (e) { /* private mode */ }
+    if (Date.now() - awake > AWAY) showLock();
+  }
+  canLock().then((ok) => { lockAvailable = ok; if (sheetOpen) renderSettings(); });
   if (drive) drive.warmUp();
   if (connected()) runSync();
   if (canUseSW) {
