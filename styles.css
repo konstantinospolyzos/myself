@@ -19,6 +19,14 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
+/* In the Home Screen app the page is always at least as tall as the screen. When a Home Screen app with the
+   see-through status bar opens upright on a short page, iOS can make it a status bar's height shorter than the
+   screen, so the tab bar floated above the bottom with a black band under it. A page as tall as the screen
+   makes iOS give the app its full height again (about a second after opening). iOS reports such an app as
+   standalone or fullscreen, so both are covered; a browser tab is left as it is. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html { min-height: 100vh; }
+}
 body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Inter, system-ui, sans-serif;
   font-size: 17px;

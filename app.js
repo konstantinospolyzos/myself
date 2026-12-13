@@ -10,7 +10,7 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
 (() => {
   'use strict';
 
-  const VERSION = '2.3';
+  const VERSION = '2.4';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
