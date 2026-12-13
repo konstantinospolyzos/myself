@@ -4,7 +4,7 @@ A simple, dark, iPhone-style log of how you feel in the **morning**, at **work**
 
 - Four parts of the day, each with 10 feelings (pick as many as you like) and a note: Morning, Work, After Work and Night on work days; Morning, Afternoon, Evening and Night on weekends, vacation days and holidays
 - Work: mark **Office**, **WFH** or **Vacation / holiday**
-- Stats: a calendar painted from Great to Rough for the part of the day you choose, a day-by-day view, a chart comparing office days, WFH days and days off, and your most logged feelings
+- Stats: a calendar painted from Great to Rough for the part of the day you choose, a day-by-day view, three charts of your average mood through the day (office days, WFH days and days off), and your most logged feelings
 - Works offline. Everything is saved on the phone first and synced to **one JSON file in your Google Drive**
 
 ## Put it on your iPhone

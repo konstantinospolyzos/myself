@@ -9,7 +9,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
 (() => {
   'use strict';
 
-  const VERSION = '2.1';
+  const VERSION = '2.2';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
@@ -199,8 +199,9 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     work: { name: 'Afternoon', color: '#FFD60A', icon: 'M12 2v2M4.93 4.93l1.41 1.41M20 12h2M19.07 4.93l-1.41 1.41M15.95 12.65a4 4 0 0 0-5.93-4.13M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z' },
     afterWork: { name: 'Evening' }
   };
+  const DAY_OFF_PERIODS = PERIODS.map((p) => (OFF_PERIODS[p.id] ? Object.assign({}, p, OFF_PERIODS[p.id]) : p));
   const isDayOff = (k, day) => typeOf(k, day) === 'off';
-  const periodsFor = (k, day) => (isDayOff(k, day) ? PERIODS.map((p) => (OFF_PERIODS[p.id] ? Object.assign({}, p, OFF_PERIODS[p.id]) : p)) : PERIODS);
+  const periodsFor = (k, day) => (isDayOff(k, day) ? DAY_OFF_PERIODS : PERIODS);
   const periodOf = (pid, k, day) => periodsFor(k, day).find((p) => p.id === pid);
   const hasFeelings = (day) => PERIODS.some((p) => day[p.id].feelings.length > 0);
   const hasNotes = (day) => PERIODS.some((p) => day[p.id].note.trim() !== '');
@@ -730,7 +731,7 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
         ${OFF_PERIODS[period] ? `<p class="cal-note">On days off, ${pInfo.name} shows the ${OFF_PERIODS[period].name.toLowerCase()}.</p>` : ''}
       </section>
       ${dayDetail(ui.statsDay)}
-      ${workChart(days, m)}
+      ${CHARTS.map((c) => moodChart(days, m, c)).join('')}
       ${mostLogged(days, period, pInfo, m)}`;
   }
 
@@ -758,53 +759,42 @@ import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName }
     </section>`;
   }
 
-  function workChart(days, m) {
-    const groups = [
-      { id: 'office', name: 'Office', color: '#F2F2F7' },
-      { id: 'wfh', name: 'WFH', color: '#64D2FF' },
-      { id: 'off', name: 'Day off', color: '#BF5AF2' }
-    ];
+  // One chart for each kind of day: office days, WFH days and days off, on the same Great-to-Rough scale
+  const CHARTS = [
+    { id: 'office', title: 'Office days', on: 'office days', color: '#F2F2F7', periods: PERIODS },
+    { id: 'wfh', title: 'WFH days', on: 'WFH days', color: '#64D2FF', periods: PERIODS },
+    { id: 'off', title: 'Days off', on: 'days off', color: '#BF5AF2', periods: DAY_OFF_PERIODS, sub: 'Weekends, vacation and holidays' }
+  ];
+
+  function moodChart(days, m, c) {
     const X = (i) => 44 + (i * 268) / 3;
     const Y = (v) => 12 + (2 - Math.max(-2, Math.min(2, v))) * 32;
-    let lines = '';
-    let dots = '';
-    let legend = '';
-    let offShown = false;
-    groups.forEach((g) => {
-      const ds = days.filter((o) => o.day && !o.future && hasFeelings(o.day) && typeOf(o.k, o.day) === g.id);
-      if (!ds.length) return;
-      const pts = [];
-      let after = null;
-      PERIODS.forEach((p, i) => {
-        const vals = ds.map((o) => o.day[p.id].feelings).filter((a) => a.length).map(avgScore);
-        if (!vals.length) return;
-        const v = vals.reduce((a, b) => a + b, 0) / vals.length;
-        if (p.id === 'afterWork') after = v;
-        pts.push([X(i).toFixed(1), Y(v).toFixed(1)]);
-      });
-      if (g.id === 'off') offShown = true;
-      if (pts.length > 1) lines += `<polyline points="${pts.map((pt) => pt.join(',')).join(' ')}" fill="none" stroke="${g.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
-      dots += pts.map((pt) => `<circle cx="${pt[0]}" cy="${pt[1]}" r="4.5" fill="${g.color}" stroke="#1C1C1E" stroke-width="2"/>`).join('');
-      const lv = after === null ? null : levelFor(after);
-      legend += `<div class="lg-row"><span class="lg-sw" style="background:${g.color}"></span><span class="lg-name">${g.name}</span><span class="lg-count">${plural(ds.length, 'day')}</span>
-        <span class="lg-after">${g.id === 'off' ? 'Evening' : 'After Work'} <span class="tag"><i style="background:${lv ? lv.color : '#48484A'}"></i>${lv ? lv.name : 'n/a'}</span></span></div>`;
+    const ds = days.filter((o) => o.day && !o.future && hasFeelings(o.day) && typeOf(o.k, o.day) === c.id);
+    const head = `<div><h2>${c.title}</h2><p class="subtitle small">${c.sub || 'Average mood for each part of the day'}, ${MONTHS[m]}</p></div>`;
+    if (!ds.length) return `<section class="card pad stack-12">${head}<p class="empty">Nothing logged on ${c.on} in ${MONTHS[m]}.</p></section>`;
+    const pts = [];
+    let after = null;
+    c.periods.forEach((p, i) => {
+      const vals = ds.map((o) => o.day[p.id].feelings).filter((a) => a.length).map(avgScore);
+      if (!vals.length) return;
+      const v = vals.reduce((a, b) => a + b, 0) / vals.length;
+      if (p.id === 'afterWork') after = v;
+      pts.push([X(i).toFixed(1), Y(v).toFixed(1)]);
     });
-    const head = `<div><h2>How work shapes your day</h2><p class="subtitle small">Average mood for each part of the day, ${MONTHS[m]}</p></div>`;
-    if (!legend) return `<section class="card pad stack-12">${head}<p class="empty">Log a few days to see how work affects the rest of your day.</p></section>`;
-    // on days off, the middle two are the afternoon and the evening: named under them, in the day-off colour
-    const off = groups.find((g) => g.id === 'off');
-    const xLabels = PERIODS.map((p, i) => {
-      const x = X(i).toFixed(1);
-      const sub = offShown && OFF_PERIODS[p.id] ? `<text x="${x}" y="176" text-anchor="middle" style="fill:${off.color}">${OFF_PERIODS[p.id].name}</text>` : '';
-      return `<text x="${x}" y="162" text-anchor="middle">${p.name}</text>${sub}`;
-    }).join('');
+    const line = pts.length > 1 ? `<polyline points="${pts.map((pt) => pt.join(',')).join(' ')}" fill="none" stroke="${c.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>` : '';
+    const dots = pts.map((pt) => `<circle cx="${pt[0]}" cy="${pt[1]}" r="4.5" fill="${c.color}" stroke="#1C1C1E" stroke-width="2"/>`).join('');
+    const xLabels = c.periods.map((p, i) => `<text x="${X(i).toFixed(1)}" y="162" text-anchor="middle">${p.name}</text>`).join('');
+    // the part of the day after work (or the evening): how the day ends up
+    const lv = after === null ? null : levelFor(after);
+    const third = c.periods.find((p) => p.id === 'afterWork').name;
     return `<section class="card pad stack-12">${head}
-      <div class="chart"><svg viewBox="0 0 326 ${offShown ? 180 : 168}" role="img" aria-label="Average mood for each part of the day on office days, WFH days and days off (on days off: morning, afternoon, evening and night)">
+      <div class="chart"><svg viewBox="0 0 326 168" role="img" aria-label="Average mood for each part of the day on ${c.on}: ${c.periods.map((p) => p.name).join(', ')}">
         <path d="M44 12H312M44 76H312M44 140H312" stroke="#3A3A3C" stroke-dasharray="3 4" fill="none"/>
         <text x="0" y="16">Great</text><text x="0" y="80">Fine</text><text x="0" y="144">Rough</text>${xLabels}
-        ${lines}${dots}
+        ${line}${dots}
       </svg></div>
-      <div class="lg-rows">${legend}</div>
+      <div class="lg-row"><span class="lg-sw" style="background:${c.color}"></span><span class="lg-count">${plural(ds.length, 'day')} logged</span>
+        <span class="lg-after">${third} <span class="tag"><i style="background:${lv ? lv.color : '#48484A'}"></i>${lv ? lv.name : 'n/a'}</span></span></div>
     </section>`;
   }
 

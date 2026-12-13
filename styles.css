@@ -254,10 +254,8 @@ body.typing .tabbar { transform: translateY(110%); }
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart text { fill: #98989F; font-size: 11px; }
-.lg-rows { display: flex; flex-direction: column; gap: 4px; }
 .lg-row { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .lg-sw { flex: none; width: 18px; height: 3px; border-radius: 2px; }
-.lg-name { font-size: 15px; line-height: 20px; font-weight: 600; }
 .lg-count { font-size: 13px; line-height: 18px; color: var(--text-2); }
 .lg-after { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--text-2); }
 .lg-after .tag { padding: 3px 8px; }
