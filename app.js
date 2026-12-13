@@ -10,7 +10,7 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
 (() => {
   'use strict';
 
-  const VERSION = '2.4';
+  const VERSION = '2.5';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
@@ -1066,17 +1066,21 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
 
   // ---------- Notes ----------
   const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  function shortDate(k) {
+  /** A day's heading: Today, Yesterday or the weekday, then the date */
+  function dayHeading(k) {
     const d = fromKey(k);
-    const y = d.getFullYear() !== fromKey(todayKey()).getFullYear() ? ` ${d.getFullYear()}` : '';
-    return `${WEEKDAYS[d.getDay()].slice(0, 3)} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}${y}`;
+    const tk = todayKey();
+    const yk = keyOf(addDays(fromKey(tk), -1));
+    const year = d.getFullYear() !== fromKey(tk).getFullYear() ? ` ${d.getFullYear()}` : '';
+    const name = k === tk ? 'Today' : k === yk ? 'Yesterday' : WEEKDAYS[d.getDay()];
+    return `${name}, ${d.getDate()} ${MONTHS[d.getMonth()]}${year}`;
   }
-  /** Every note, newest first (the night before the morning) */
+  /** Every note: the newest day first, and each day's notes in the order of the day */
   function noteItems() {
     const out = [];
     Object.keys(data.days).sort().reverse().forEach((k) => {
       const day = getDay(k);
-      periodsFor(k, day).slice().reverse().forEach((p) => {
+      periodsFor(k, day).forEach((p) => {
         const note = day[p.id].note.trim();
         if (note) out.push({ k, p, day, note });
       });
@@ -1095,14 +1099,16 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
     }
     return out + esc(text.slice(last));
   }
-  function noteItem(it, q) {
+  function noteRow(it, q) {
     const ids = sortIds(it.day[it.p.id].feelings);
     const lv = levelOf(ids);
-    return `<button class="card note-item" data-action="open-note" data-key="${it.k}" data-period="${it.p.id}">
-      <span class="ni-top"><span class="tile" style="background:${rgba(it.p.color, 0.18)};color:${it.p.color}">${svg(it.p.icon)}</span>
-        <span class="ni-when">${shortDate(it.k)} · ${it.p.name}</span>${lv ? `<span class="tag"><i style="background:${lv.color}"></i>${lv.name}</span>` : ''}</span>
-      <span class="ni-text">${highlight(it.note, q)}</span>
-      ${ids.length ? `<span class="ni-feel">${ids.map((id) => FEELING[id].label).join(', ')}</span>` : ''}
+    return `<button class="note-row" data-action="open-note" data-key="${it.k}" data-period="${it.p.id}">
+      <span class="tile" style="background:${rgba(it.p.color, 0.18)};color:${it.p.color}">${svg(it.p.icon)}</span>
+      <span class="nr-body">
+        <span class="nr-top"><span class="nr-part">${it.p.name}</span>${lv ? `<span class="tag"><i style="background:${lv.color}"></i>${lv.name}</span>` : ''}</span>
+        <span class="ni-text">${highlight(it.note, q)}</span>
+        ${ids.length ? `<span class="ni-feel">${ids.map((id) => FEELING[id].label).join(', ')}</span>` : ''}
+      </span>
     </button>`;
   }
   function noteList() {
@@ -1110,9 +1116,19 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
     const q = fold(raw);
     const all = noteItems();
     if (!all.length) return '<p class="empty">No notes yet. Write one under any part of the day.</p>';
-    const items = q ? all.filter((it) => fold(`${it.note} ${it.p.name} ${it.day[it.p.id].feelings.map((id) => FEELING[id].label).join(' ')} ${shortDate(it.k)} ${holidayName(it.k) || ''}`).includes(q)) : all;
+    const items = q ? all.filter((it) => fold(`${it.note} ${it.p.name} ${it.day[it.p.id].feelings.map((id) => FEELING[id].label).join(' ')} ${dayHeading(it.k)} ${holidayName(it.k) || ''}`).includes(q)) : all;
     if (!items.length) return `<p class="empty">No notes match “${esc(raw)}”.</p>`;
-    return `<p class="muted small">${plural(items.length, 'note')}</p>${items.map((it) => noteItem(it, raw)).join('')}`;
+    // one group for each day
+    const groups = [];
+    items.forEach((it) => {
+      const g = groups[groups.length - 1];
+      if (g && g.k === it.k) g.items.push(it); else groups.push({ k: it.k, day: it.day, items: [it] });
+    });
+    return `<p class="muted small">${plural(items.length, 'note')} on ${plural(groups.length, 'day')}</p>
+      ${groups.map((g) => `<section class="note-day">
+        <h2 class="section-label nd-head"><span>${esc(dayHeading(g.k))}</span><span>${esc(typePrefix(g.k, g.day) || 'Weekend')}</span></h2>
+        <div class="card note-group">${g.items.map((it) => noteRow(it, raw)).join('')}</div>
+      </section>`).join('')}`;
   }
   function renderNotes() {
     view.innerHTML = `
