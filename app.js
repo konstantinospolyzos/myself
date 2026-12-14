@@ -10,7 +10,7 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
 (() => {
   'use strict';
 
-  const VERSION = '2.5';
+  const VERSION = '2.6';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
@@ -1099,16 +1099,13 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
     }
     return out + esc(text.slice(last));
   }
+  /** One note, compact: the part of the day (in its colour), its feelings and mood on one line, the note below */
   function noteRow(it, q) {
     const ids = sortIds(it.day[it.p.id].feelings);
     const lv = levelOf(ids);
     return `<button class="note-row" data-action="open-note" data-key="${it.k}" data-period="${it.p.id}">
-      <span class="tile" style="background:${rgba(it.p.color, 0.18)};color:${it.p.color}">${svg(it.p.icon)}</span>
-      <span class="nr-body">
-        <span class="nr-top"><span class="nr-part">${it.p.name}</span>${lv ? `<span class="tag"><i style="background:${lv.color}"></i>${lv.name}</span>` : ''}</span>
-        <span class="ni-text">${highlight(it.note, q)}</span>
-        ${ids.length ? `<span class="ni-feel">${ids.map((id) => FEELING[id].label).join(', ')}</span>` : ''}
-      </span>
+      <span class="nr-top"><span class="nr-part" style="color:${it.p.color}">${it.p.name}</span> ${ids.length ? `<span class="nr-feel">${ids.map((id) => FEELING[id].label).join(', ')}</span> ` : ''}${lv ? `<span class="nr-level"><i style="background:${lv.color}"></i>${lv.name}</span>` : ''}</span>
+      <span class="ni-text">${highlight(it.note, q)}</span>
     </button>`;
   }
   function noteList() {
