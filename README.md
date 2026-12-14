@@ -6,7 +6,8 @@ A simple, dark, iPhone-style log of how you feel in the **morning**, at **work**
 - Each day is **Office**, **WFH**, **Day off** or **Sick**. Weekends and Swedish public holidays (plus Christmas Eve, Midsummer Eve and New Year's Eve) are days off by themselves, and your **usual WFH days** (Settings) start as WFH
 - If yesterday isn't fully logged, Today offers to add it
 - Stats: the month in a few sentences, a calendar painted from Great to Rough for the part of the day you choose, a day-by-day view, charts of your average mood through the day (office days, WFH days, days off, and sick days when there are any), your mood by weekday over the last 12 weeks, and your most logged feelings
-- Notes: every note in one list, newest first, with search
+- Claude's take (bottom of Stats): Claude reads your last 7 days or your month and writes what stands out, patterns, conclusions and things to try. It needs an Anthropic API key (see below)
+- Notes: every note, grouped by day, newest first, with search
 - Face ID lock (Settings): MYSELF asks for Face ID when it opens and after a minute away
 - Works offline. Everything is saved on the phone first and synced to **one JSON file in your Google Drive**
 
@@ -24,6 +25,17 @@ That's all. MYSELF uses the same Google sign-in as the Savings Tracker, GymBro a
 
 - **Permission:** `drive.file`, so MYSELF only sees files made with this client ID, never the rest of your Drive. All four apps share the client ID, so MYSELF marks its files with its own tag (`appProperties` `myself`) and always finds them by that tag, never by name.
 - **Sign-in:** Google Identity Services, token model. A sign-in lasts about an hour and there's no refresh token. After that, the first tap anywhere in MYSELF signs in again and syncs (a Google window may flash for a second), or tap the sync button at the top.
+
+## Claude's take
+
+1. Make an API key in the Claude Console (https://platform.claude.com/). API use is paid per use and separate from a Claude subscription.
+2. In MYSELF, open **Settings › Claude**, paste the key and tap **Save**. Pick a model if you like: Sonnet 5.5 (the default), Opus 5.5 (most thorough) or Haiku 5.5 (fastest and cheapest).
+3. At the bottom of **Stats**, pick **Last 7 days** or the month and tap **Ask Claude**.
+
+- The phone sends the request straight to the Anthropic Messages API (`anthropic-version: 2026-10-21`, with the header Anthropic asks browser pages to send). It contains that week's or month's day types, feelings and notes, and the app's own averages. There's no server in between.
+- The key is kept in this site's storage on the phone only, never in GitHub or Google Drive. "Remove" in Settings deletes it.
+- A summary is a few thousand tokens each way, so it costs a few cents with Sonnet 5.5 ($2 per million input tokens, $10 per million output tokens).
+- Each summary is kept on the phone (the last 24) and shown again without asking. It says when your log has changed since; **Write it again** asks again.
 
 ## How syncing works
 
@@ -69,6 +81,7 @@ Nothing is dropped: a feeling or day type this version doesn't know (from a newe
 | `index.html`, `styles.css`, `app.js` | The app |
 | `drive.js` | Google sign-in and the Google Drive connector |
 | `lock.js` | The Face ID lock (a passkey on the phone, checked with Face ID) |
+| `claude.js` | Claude's take: the API key, the request to the Anthropic API and reading the answer |
 | `config.js` | The Google client ID |
 | `sw.js`, `manifest.webmanifest` | Offline support and Add to Home Screen |
 | `icons/` | App icon |

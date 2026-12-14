@@ -6,11 +6,12 @@
 import { CONFIG } from './config.js';
 import { GoogleDrive, AuthError, NetworkError, lsGet, lsSet, lsDel, backupName } from './drive.js';
 import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
+import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeKey, savedReport, saveReport, askClaude, parseReport } from './claude.js';
 
 (() => {
   'use strict';
 
-  const VERSION = '2.6';
+  const VERSION = '2.7';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
@@ -73,6 +74,7 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
     search: 'M21 21l-4.3-4.3M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
     x: 'M18 6 6 18M6 6l12 12',
     lock: 'M7 11V7a5 5 0 0 1 10 0v4M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z',
+    spark: 'M12 3c.4 3.9 2.1 6.6 6 7-3.9.4-5.6 3.1-6 7-.4-3.9-2.1-6.6-6-7 3.9-.4 5.6-3.1 6-7ZM19 15c.2 1.6.9 2.6 2.5 2.8-1.6.2-2.3 1.2-2.5 2.8-.2-1.6-.9-2.6-2.5-2.8 1.6-.2 2.3-1.2 2.5-2.8Z',
     faceId: 'M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01M12 9v3h-1'
   };
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -871,7 +873,8 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
       ${dayDetail(ui.statsDay)}
       ${CHARTS.map((c) => moodChart(days, m, c)).join('')}
       ${weekdayChart(y, m)}
-      ${mostLogged(days, period, pInfo, m)}`;
+      ${mostLogged(days, period, pInfo, m)}
+      ${claudeCard(y, m)}`;
   }
 
   function dayDetail(k) {
@@ -1202,6 +1205,202 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
       .catch((err) => lockMsg('#lock-msg', err.message));
   }
 
+  // ---------- Claude's take ----------
+  // Claude reads a week or a month of the log and writes what stands out (claude.js does the asking).
+  const ai = { busy: null, error: null, errorFor: null };
+  const AI_SYSTEM = `You are Claude, writing a short review of one person's mood log inside their personal app, MYSELF.
+
+About the log:
+- Each day has four parts. On work days: Morning, Work, After Work and Night. On days off and sick days: Morning, Afternoon, Evening and Night.
+- Each part can have several feelings and a note. Each day has a type: Office, WFH, Day off (weekends, public holidays, vacation) or Sick.
+- Every feeling has a score, and the app averages them into levels: Great (1.5 and up), Good (0.75 to 1.5), Fine (0 to 0.75), Low (-1 to 0) and Rough (below -1).
+- The point of the app is to see how work affects the rest of the day, and how office days, WFH days and days off differ.
+
+How to write:
+- Talk to the person as "you", in plain, warm English. Be honest and specific: name days and parts of the day, and quote a few words from their notes when it helps.
+- Base everything on the log. When there's too little to draw a conclusion, say so instead of guessing.
+- Don't diagnose anything or give medical advice. If the log shows a lot of distress (for example frequent panic attacks, many Rough days, or notes about pain or feeling very low), say so kindly and suggest talking it over with someone they trust or a doctor.
+- Keep it short enough to read on a phone.
+
+Reply with only a JSON object, with no other text, in this shape:
+{"headline": "one sentence", "summary": "2 to 4 sentences", "observations": ["3 to 6 short points"], "patterns": ["0 to 4 links between work and the rest of the day, or between parts of the day"], "conclusions": ["1 to 3 short points"], "suggestions": ["1 to 3 small, concrete things to try"]}`;
+  const r2 = (v) => (Math.round(v * 100) / 100).toFixed(2);
+  const longDate = (k) => { const d = fromKey(k); return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+  function rangeText(a, b) {
+    const da = fromKey(a);
+    const db = fromKey(b);
+    return da.getMonth() === db.getMonth() ? `${da.getDate()}–${db.getDate()} ${MONTHS[db.getMonth()]}` : `${da.getDate()} ${MONTHS[da.getMonth()]} – ${db.getDate()} ${MONTHS[db.getMonth()]}`;
+  }
+  function keysIn(start, end) {
+    const out = [];
+    for (let d = fromKey(start); keyOf(d) <= end; d = addDays(d, 1)) out.push(keyOf(d));
+    return out;
+  }
+  /** The last 7 days, or the month shown (so far), ending today at the latest */
+  function aiPeriod(kind, y, m) {
+    const tk = todayKey();
+    const first = keyOf(new Date(y, m, 1));
+    const last = keyOf(new Date(y, m + 1, 0));
+    const end = last < tk ? last : tk;
+    if (kind === 'month') return { kind, start: first, end, id: `month:${first.slice(0, 7)}`, label: `${MONTHS[m]} ${y}${end < last ? ' so far' : ''}`, noun: 'month' };
+    const start = keyOf(addDays(fromKey(end), -6));
+    return { kind: 'week', start, end, id: `week:${end}`, label: rangeText(start, end), noun: 'week' };
+  }
+  function hashText(t) {
+    let h = 0;
+    for (let i = 0; i < t.length; i++) h = (Math.imul(h, 31) + t.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+  /** Changes when anything Claude was given changes */
+  const aiSig = (p) => hashText(JSON.stringify(keysIn(p.start, p.end).map((k) => { const day = getDay(k); return [k, typeOf(k, day), PERIODS.map((x) => [day[x.id].feelings, day[x.id].note])]; })));
+  const loggedIn = (p) => keysIn(p.start, p.end).filter((k) => data.days[k] && dayHasContent(getDay(k))).length;
+
+  function aiPrompt(p) {
+    const keys = keysIn(p.start, p.end);
+    const lines = [];
+    keys.forEach((k) => {
+      const day = getDay(k);
+      const t = typeOf(k, day);
+      const hol = holidayName(k);
+      let type = typeLabel(t);
+      if (t === 'off' && !knownType(day)) type = hol ? `Day off (${hol})` : 'Day off (weekend)';
+      else if (hol) type += ` (${hol})`;
+      const parts = periodsFor(k, day).map((pp) => {
+        const f = sortIds(day[pp.id].feelings).map((id) => FEELING[id].label);
+        const n = day[pp.id].note.trim().replace(/\s+/g, ' ');
+        if (!f.length && !n) return null;
+        return `  ${pp.name}: ${f.length ? f.join(', ') : 'no feelings'}${n ? ` | note: "${n}"` : ''}`;
+      }).filter(Boolean);
+      const d = fromKey(k);
+      lines.push(`${WEEKDAYS[d.getDay()].slice(0, 3)} ${d.getDate()} ${MONTHS[d.getMonth()]} · ${type}${parts.length ? '' : ' · nothing logged'}`);
+      parts.forEach((x) => lines.push(x));
+    });
+    // the app's own numbers, so the review agrees with the charts
+    const nums = [];
+    [['office', 'Office days', PERIODS], ['wfh', 'WFH days', PERIODS], ['off', 'Days off', DAY_OFF_PERIODS], ['sick', 'Sick days', DAY_OFF_PERIODS]].forEach(([t, name, periods]) => {
+      const ds = keys.map((k) => ({ k, day: getDay(k) })).filter((o) => hasFeelings(o.day) && typeOf(o.k, o.day) === t);
+      if (!ds.length) return;
+      const avg = mean(ds.map((o) => dayAvg(o.day)));
+      const per = periods.map((pp) => {
+        const v = ds.map((o) => o.day[pp.id].feelings).filter((a) => a.length).map(avgScore);
+        return v.length ? `${pp.name} ${r2(mean(v))} (${levelFor(mean(v)).name})` : null;
+      }).filter(Boolean).join(', ');
+      nums.push(`- ${name} (${plural(ds.length, 'day')}): whole day ${r2(avg)} (${levelFor(avg).name}); ${per}`);
+    });
+    const counts = {};
+    keys.forEach((k) => { new Set(allIds(getDay(k))).forEach((id) => { counts[id] = (counts[id] || 0) + 1; }); });
+    const top = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, 5).map((id) => `${FEELING[id].label} (${plural(counts[id], 'day')})`);
+    if (top.length) nums.push(`- Most logged feelings: ${top.join(', ')}`);
+    // the week or month before, to compare
+    let prevStart;
+    let prevEnd;
+    let prevName;
+    if (p.kind === 'month') {
+      const s = fromKey(p.start);
+      prevStart = keyOf(new Date(s.getFullYear(), s.getMonth() - 1, 1));
+      prevEnd = keyOf(new Date(s.getFullYear(), s.getMonth(), 0));
+      prevName = MONTHS[fromKey(prevStart).getMonth()];
+    } else {
+      prevEnd = keyOf(addDays(fromKey(p.start), -1));
+      prevStart = keyOf(addDays(fromKey(p.start), -7));
+      prevName = `the 7 days before (${rangeText(prevStart, prevEnd)})`;
+    }
+    const prev = keysIn(prevStart, prevEnd).map((k) => dayAvg(getDay(k))).filter((v) => v !== null);
+    if (prev.length) nums.push(`- ${prevName}: whole day ${r2(mean(prev))} (${levelFor(mean(prev)).name}), ${plural(prev.length, 'day')} logged`);
+    const prompt = `Please review my ${p.kind === 'week' ? 'last 7 days' : 'month'}: ${p.label} (${longDate(p.start)} to ${longDate(p.end)}). Today is ${longDate(todayKey())}.
+
+Feelings and their scores: ${FEELINGS.map((f) => `${f.label} ${f.score}`).join(', ')}.
+
+The app's own averages for this period, on that scale:
+${nums.join('\n') || '- not enough logged to average'}
+
+The log, day by day:
+${lines.join('\n')}`;
+    return { system: AI_SYSTEM, prompt };
+  }
+
+  function reportHtml(r) {
+    const list = (title, items) => (items.length ? `<div class="ai-sec"><h3>${title}</h3><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '');
+    return `<div class="ai-report">
+      ${r.headline ? `<p class="ai-headline">${esc(r.headline)}</p>` : ''}
+      ${r.summary ? `<p class="ai-summary">${esc(r.summary)}</p>` : ''}
+      ${list('What stands out', r.observations)}${list('Patterns', r.patterns)}${list('Conclusions', r.conclusions)}${list('Things to try', r.suggestions)}
+    </div>`;
+  }
+
+  function claudeCard(y, m) {
+    const c = claudeConfig();
+    const head = `<div class="ai-head"><span class="tile" style="background:${rgba('#E8A87C', 0.18)};color:#E8A87C">${svg(ICONS.spark)}</span>
+      <div><h2>Claude's take</h2><p class="subtitle small">Your week or month, read by Claude</p></div></div>`;
+    if (!c.key) {
+      return `<section class="card pad stack-12" id="claude-card">${head}
+        <p class="muted small">Claude can write a summary of your last 7 days or your month here, with what stands out, patterns and conclusions. It needs an Anthropic API key, which is separate from your Claude subscription: each summary costs a few cents.</p>
+        <button class="btn wide" data-action="open-settings">Set it up in Settings</button></section>`;
+    }
+    const kind = settings.aiKind === 'month' ? 'month' : 'week';
+    const p = aiPeriod(kind, y, m);
+    const seg = `<div class="seg equal" role="group" aria-label="What Claude reads">${[['week', 'Last 7 days'], ['month', MONTHS[m]]].map(([id, label]) => `<button data-action="ai-kind" data-kind="${id}" aria-pressed="${kind === id}">${label}</button>`).join('')}</div>`;
+    const logged = loggedIn(p);
+    const saved = savedReport(p.id);
+    let body;
+    if (ai.busy === p.id) {
+      body = `<div class="ai-busy" role="status"><span class="spinner"></span>Claude is reading your ${p.noun}…</div>`;
+    } else if (saved) {
+      const changed = saved.sig !== aiSig(p);
+      body = `${reportHtml(saved.report)}
+        <p class="muted small">Written ${dayText(saved.at)}, ${clock(saved.at)} by Claude ${esc(modelName(saved.model))}${saved.cut ? ' · cut short' : ''}${changed ? ' · your log has changed since' : ''}</p>
+        <button class="btn wide" data-action="ai-run"${ai.busy ? ' disabled' : ''}>${svg(ICONS.sync)}Write it again</button>`;
+    } else if (!logged) {
+      body = `<p class="empty">Nothing logged in this ${p.noun} yet.</p>`;
+    } else {
+      body = `<button class="btn primary wide" data-action="ai-run"${ai.busy ? ' disabled' : ''}>${svg(ICONS.spark)}Ask Claude</button>
+        <p class="muted small">Sends this ${p.noun}'s log (day types, feelings and notes) to Anthropic, for Claude ${esc(modelName(c.model))} to read.</p>`;
+    }
+    const err = ai.error && ai.errorFor === p.id ? `<p class="msg error" role="status">${esc(ai.error)}</p>` : '';
+    return `<section class="card pad stack-12" id="claude-card">${head}${seg}<p class="muted small">${esc(p.label)} · ${plural(logged, 'day')} logged</p>${body}${err}</section>`;
+  }
+  function refreshClaudeCard() {
+    const el = $('#claude-card');
+    if (el) el.outerHTML = claudeCard(ui.month.y, ui.month.m);
+  }
+  async function runClaude() {
+    if (ai.busy) return;
+    const p = aiPeriod(settings.aiKind === 'month' ? 'month' : 'week', ui.month.y, ui.month.m);
+    const sig = aiSig(p);
+    ai.busy = p.id;
+    ai.error = null;
+    refreshClaudeCard();
+    try {
+      const res = await askClaude(aiPrompt(p));
+      saveReport(p.id, { at: Date.now(), model: res.model, sig, report: parseReport(res.text), cut: res.stop === 'max_tokens' });
+    } catch (err) {
+      ai.error = err.message;
+      ai.errorFor = p.id;
+    } finally {
+      ai.busy = null;
+      if (ui.tab === 'stats') refreshClaudeCard();
+    }
+  }
+
+  function claudeGroup() {
+    const c = claudeConfig();
+    const inner = c.key
+      ? `<div class="switch-row"><div><b class="row-title">API key saved</b><span class="muted small">On this phone only, ending in ${esc(c.key.slice(-4))}</span></div>
+          <button class="btn small" data-action="ai-remove-key">Remove</button></div>
+        <label class="field-row"><span class="row-title">Model</span><select id="ai-model" aria-label="Claude model">${CLAUDE_MODELS.map((mm) => `<option value="${mm.id}"${mm.id === c.model ? ' selected' : ''}>${mm.name}, ${mm.note}</option>`).join('')}</select></label>`
+      : `<div><b class="row-title">Claude's take</b><span class="muted small">A summary of your last 7 days or your month at the bottom of Stats. It needs an Anthropic API key, which is separate from your Claude subscription and paid per use (a few cents a summary).</span></div>
+        <div class="key-row"><input type="password" id="ai-key" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Anthropic API key">
+          <button class="btn primary small" data-action="ai-save-key">Save</button></div>
+        <a class="link-btn" href="https://platform.claude.com/" target="_blank" rel="noopener">Get a key in the Claude Console</a>`;
+    return `<div class="group"><p class="section-label">Claude</p><div class="card pad stack-12">${inner}</div>
+      <p class="msg" id="ai-msg" role="status"></p>
+      <p class="muted small">The key stays on this phone; it isn't saved in GitHub or Google Drive. When you ask, that week's or month's log (day types, feelings and notes) goes to Anthropic for Claude to read.</p></div>`;
+  }
+  function aiMsg(text, kind = '') {
+    const el = $('#ai-msg');
+    if (el) { el.textContent = text; el.className = `msg ${kind}`; }
+  }
+
   // ---------- Settings ----------
   function timeAgo(t) {
     const s = Math.round((Date.now() - t) / 1000);
@@ -1258,7 +1457,7 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
     const body = $('#sheet-body');
     if (!drive) {
       body.innerHTML = `<div class="group"><p class="section-label">Google Drive</p><div class="card pad">${statusCard()}</div></div>
-        ${workWeekGroup()}${privacyGroup()}
+        ${workWeekGroup()}${privacyGroup()}${claudeGroup()}
         <p class="muted small">MYSELF ${VERSION}</p>`;
       return;
     }
@@ -1281,6 +1480,7 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
       ${top}
       ${workWeekGroup()}
       ${privacyGroup()}
+      ${claudeGroup()}
       <div class="group">
         <p class="muted small">Everything is saved on this phone first, so MYSELF works without a connection${connected() ? ' and saves to Google Drive when it can' : ''}. Google's sign-in lasts about an hour: after that, your first tap in MYSELF signs in again (a Google window may flash for a second).</p>
         <p class="muted small">MYSELF ${VERSION}</p>
@@ -1433,10 +1633,35 @@ import { lockOn, canLock, setUpLock, unlock, turnOffLock } from './lock.js';
       case 'unlock': tryUnlock(); break;
       case 'lock-help': el.hidden = true; $('.lock-help').hidden = false; break;
       case 'lock-reset': resetLock(); break;
+      case 'ai-kind':
+        settings.aiKind = el.dataset.kind;
+        saveSettings();
+        refreshClaudeCard();
+        break;
+      case 'ai-run': runClaude(); break;
+      case 'ai-save-key': {
+        const input = $('#ai-key');
+        const v = input ? input.value.trim() : '';
+        if (!v) { aiMsg('Paste your API key first.', 'error'); break; }
+        saveClaudeConfig({ key: v });
+        renderSettings();
+        aiMsg(v.startsWith('sk-ant-') ? 'Saved on this phone.' : 'Saved. (Anthropic API keys usually start with sk-ant-.)', 'ok');
+        break;
+      }
+      case 'ai-remove-key':
+        removeClaudeKey();
+        renderSettings();
+        aiMsg('The key was removed from this phone.');
+        break;
       default: break;
     }
   });
 
+  document.addEventListener('change', (e) => {
+    if (e.target.id !== 'ai-model') return;
+    saveClaudeConfig({ model: e.target.value });
+    aiMsg(`Claude ${modelName(e.target.value)} will write the summaries.`, 'ok');
+  });
   view.addEventListener('input', (e) => {
     if (e.target.id === 'note-q') {
       ui.noteQuery = e.target.value;

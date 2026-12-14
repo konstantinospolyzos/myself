@@ -3,11 +3,11 @@
 // always belong together. Bump VERSION (and VERSION in app.js) when any file changes.
 // Google sign-in and Google Drive always go to the network.
 // GymBro, Glosor and the Savings Tracker live on the same website, so only MYSELF's own caches are touched.
-const VERSION = '2.6';
+const VERSION = '2.7';
 const PREFIX = 'myself-';
 const CACHE = `${PREFIX}${VERSION}`;
 const FILES = [
-  './', 'index.html', 'styles.css', 'app.js', 'drive.js', 'lock.js', 'config.js', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css', 'app.js', 'drive.js', 'lock.js', 'claude.js', 'config.js', 'manifest.webmanifest',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon.svg', 'icons/favicon-32.png'
 ];
 

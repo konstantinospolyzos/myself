@@ -414,3 +414,25 @@ mark { background: rgba(255, 214, 10, 0.35); color: inherit; border-radius: 3px;
 .lock .btn { min-width: 240px; }
 .lock-help { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 300px; }
 .link-btn { min-height: 44px; padding: 0 8px; font-size: 15px; color: #0A84FF; }
+
+/* Claude's take */
+.ai-head { display: flex; align-items: center; gap: 12px; }
+.ai-head .tile { flex: none; }
+.ai-head h2 { margin: 0; }
+.ai-report { display: flex; flex-direction: column; gap: 12px; }
+.ai-headline { margin: 0; font-size: 17px; line-height: 23px; font-weight: 600; }
+.ai-summary { margin: 0; font-size: 15px; line-height: 21px; }
+.ai-sec h3 { margin: 0 0 4px; font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.ai-sec ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 21px; }
+.ai-sec li::marker { color: var(--text-2); }
+.ai-busy { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; color: var(--text-2); }
+.spinner { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.18); border-top-color: var(--text); animation: spin 0.9s linear infinite; }
+.btn:disabled { opacity: 0.5; }
+.key-row { display: flex; gap: 8px; }
+.key-row input, .field-row select {
+  min-width: 0; height: 36px; padding: 0 10px; border: 0; border-radius: 10px;
+  background: var(--card-2); color: var(--text); font-size: 16px; -webkit-appearance: none; appearance: none;
+}
+.key-row input { flex: 1; }
+.field-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.field-row select { flex: 0 1 auto; max-width: 70%; font-size: 15px; }
