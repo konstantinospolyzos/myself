@@ -11,15 +11,19 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
 (() => {
   'use strict';
 
-  const VERSION = '2.7';
+  const VERSION = '2.8';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
+  // "only": shown in that part of the day only, above the others; "group": only one of the group at a time
   const FEELINGS = [
+    { id: 'rested', label: 'Well rested', color: '#64D2FF', score: 1, only: 'morning', group: 'sleep', d: FACE + 'M10 10a1 1 0 1 1-2 0 1 1 0 1 1 2 0M16 10a1 1 0 1 1-2 0 1 1 0 1 1 2 0M8.5 14a4 4 0 0 0 7 0M20.5 1v3.4M18.8 2.7h3.4' },
+    { id: 'slept-badly', label: 'Slept badly', color: '#7D7AFF', score: -1, only: 'morning', group: 'sleep', d: FACE + 'M7.6 10.2h2.8M13.6 10.2h2.8M8.2 12.2q.9.5 1.8 0M14 12.2q.9.5 1.8 0M9 15.8q1.5-1.2 3 0t3 0M22 3.6a2.3 2.3 0 1 1-2.5-2.5 1.8 1.8 0 0 0 2.5 2.5Z' },
     { id: 'excited', label: 'Excited', color: '#FFD60A', score: 2, d: FACE + 'M7.8 10.2q1.2-1.6 2.4 0M13.8 10.2q1.2-1.6 2.4 0M7.5 13.5h9a4.5 4.5 0 0 1-9 0Z' },
     { id: 'happy', label: 'Happy', color: '#30D158', score: 1.2, d: FACE + 'M9 10h.01M15 10h.01M8.5 14a4 4 0 0 0 7 0' },
     { id: 'relaxed', label: 'Relaxed', color: '#9AA8FF', score: 1, d: FACE + 'M7.8 9.8q1.2 1.3 2.4 0M13.8 9.8q1.2 1.3 2.4 0M9.2 14.6q2.8 2 5.6 0' },
     { id: 'ok', label: 'OK', color: '#66D4CF', score: 0.3, d: FACE + 'M9 10h.01M15 10h.01M9 15h6' },
+    { id: 'mentally-tired', label: 'Mentally tired', color: '#B39DDB', score: -0.9, only: 'afterWork', d: FACE + 'M7.6 9.9l2.8.7M16.4 9.9l-2.8.7M9 15.8q1.5-1.2 3 0t3 0M20.5 1.2c-1.6 0-1.6 1.9 0 1.9s1.6 1.9 0 1.9' },
     { id: 'tired', label: 'Tired', color: '#D4A373', score: -0.7, d: FACE + 'M7.6 10.6h2.8M13.6 10.6h2.8M13.1 16.2a1.1 1.3 0 1 1-2.2 0 1.1 1.3 0 1 1 2.2 0M19 1.5h3l-3 3h3' },
     { id: 'sad', label: 'Sad', color: '#5AC8FA', score: -1, d: FACE + 'M7.6 8.8 10 7.8M14 7.8l2.4 1M9 11.2h.01M15 11.2h.01M9 16.5a3.5 3.5 0 0 1 6 0' },
     { id: 'frustrated', label: 'Frustrated', color: '#FF453A', score: -1.3, d: FACE + 'M7.6 8 10 9.2M14 9.2l2.4-1.2M9 11.6h.01M15 11.6h.01M8.8 16.2l1.6-1 1.6 1 1.6-1 1.6 1' },
@@ -231,8 +235,10 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
     if (!op || !DAY_KEY.test(op.day)) return d;
     const day = normalizeDay(d.days[op.day]);
     const period = PERIODS.some((p) => p.id === op.period) ? op.period : null;
-    if (op.type === 'feeling' && period && FEELING[op.feeling]) {
-      const list = day[period].feelings.filter((id) => id !== op.feeling);
+    if (op.type === 'feeling' && period && FEELING[op.feeling] && (!FEELING[op.feeling].only || FEELING[op.feeling].only === period)) {
+      const f = FEELING[op.feeling];
+      let list = day[period].feelings.filter((id) => id !== op.feeling);
+      if (op.on && f.group) list = list.filter((id) => FEELING[id].group !== f.group);
       if (op.on) list.push(op.feeling);
       day[period].feelings = list;
     } else if (op.type === 'note' && period && typeof op.note === 'string') {
@@ -711,6 +717,14 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
     const lv = levelOf(ids);
     return `<span class="tag lv"${lv ? '' : ' hidden'}><i style="background:${lv ? lv.color : 'transparent'}"></i>${lv ? lv.name : ''}</span>`;
   };
+  const EXTRA_LABEL = { morning: 'Sleep', afterWork: 'Energy' };
+  const extraButton = (f, pid, on) => `<button class="xfeel${on ? ' on' : ''}" data-action="feeling" data-period="${pid}" data-feeling="${f.id}" aria-pressed="${on}" style="--c:${f.color};--tint:${rgba(f.color, 0.2)}">${faceSvg(f, 1.7)}<span>${f.label}</span></button>`;
+  function extraFeelings(pid, day) {
+    const list = FEELINGS.filter((f) => f.only === pid);
+    if (!list.length) return '';
+    return `<div class="stack-8"><p class="section-label">${EXTRA_LABEL[pid] || 'Also'}</p>
+      <div class="xfeels" role="group" aria-label="${EXTRA_LABEL[pid] || 'Also'}">${list.map((f) => extraButton(f, pid, day[pid].feelings.includes(f.id))).join('')}</div></div>`;
+  }
   const feelingButton = (f, pid, on) => `<button class="feel${on ? ' on' : ''}" data-action="feeling" data-period="${pid}" data-feeling="${f.id}" aria-pressed="${on}" style="--c:${f.color};--tint:${rgba(f.color, 0.2)}">
       <span class="feel-c">${faceSvg(f, 1.7)}<span class="feel-check" aria-hidden="true"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="#000" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.check}"/></svg></span></span>
       <span class="feel-l">${f.label}</span></button>`;
@@ -733,7 +747,8 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
       </button>
       <div class="period-body" id="body-${p.id}"${open ? '' : ' inert'}><div class="period-clip"><div class="period-pad">
         ${p.id === 'work' ? dayTypeControl(k, day) : ''}
-        <div class="feelings" role="group" aria-label="${p.name} feelings">${FEELINGS.map((f) => feelingButton(f, p.id, day[p.id].feelings.includes(f.id))).join('')}</div>
+        ${extraFeelings(p.id, day)}
+        <div class="feelings" role="group" aria-label="${p.name} feelings">${FEELINGS.filter((f) => !f.only).map((f) => feelingButton(f, p.id, day[p.id].feelings.includes(f.id))).join('')}</div>
         <label class="notes"><span class="section-label">Notes</span><textarea data-period="${p.id}" rows="2" placeholder="Add a note…">${esc(day[p.id].note)}</textarea></label>
       </div></div></div>
     </section>`;
@@ -790,9 +805,12 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
   function toggleFeeling(pid, fid) {
     const k = ui.date;
     const day = commit({ type: 'feeling', day: k, period: pid, feeling: fid, on: !getDay(k)[pid].feelings.includes(fid) });
-    const on = day[pid].feelings.includes(fid);
-    const btn = $(`.feel[data-period="${pid}"][data-feeling="${fid}"]`, view);
-    if (btn) { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', String(on)); }
+    // every button of that part (Well rested and Slept badly turn each other off)
+    $$(`[data-action="feeling"][data-period="${pid}"]`, view).forEach((b) => {
+      const on = day[pid].feelings.includes(b.dataset.feeling);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
     refreshHead(pid, k, day);
     refreshWeekDot(k, day);
   }
@@ -1213,6 +1231,7 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
 About the log:
 - Each day has four parts. On work days: Morning, Work, After Work and Night. On days off and sick days: Morning, Afternoon, Evening and Night.
 - Each part can have several feelings and a note. Each day has a type: Office, WFH, Day off (weekends, public holidays, vacation) or Sick.
+- In the morning they can also say how they slept (Well rested or Slept badly), and after work (or in the evening) whether they're Mentally tired. These count as feelings too.
 - Every feeling has a score, and the app averages them into levels: Great (1.5 and up), Good (0.75 to 1.5), Fine (0 to 0.75), Low (-1 to 0) and Rough (below -1).
 - The point of the app is to see how work affects the rest of the day, and how office days, WFH days and days off differ.
 

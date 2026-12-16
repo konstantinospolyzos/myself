@@ -162,6 +162,17 @@ h2 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; }
 .feel.on .feel-check { transform: scale(1); }
 .feel-l { min-height: 26px; font-size: 11px; line-height: 13px; text-align: center; color: #AEAEB2; }
 .feel.on .feel-l { color: #FFFFFF; font-weight: 600; }
+/* the feelings of one part of the day only (Sleep in the morning, Energy after work) */
+.xfeels { display: flex; flex-wrap: wrap; gap: 8px; }
+.xfeel {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 16px 0 9px; border-radius: 21px;
+  background: var(--card-2); color: #D1D1D6; font-size: 14px; font-weight: 600;
+  transition: background-color 0.2s, box-shadow 0.2s, color 0.2s, transform 0.1s;
+}
+.xfeel > svg { width: 26px; height: 26px; flex: none; color: var(--c); opacity: 0.85; }
+.xfeel.on { background: var(--tint); box-shadow: inset 0 0 0 2px var(--c); color: #FFFFFF; }
+.xfeel.on > svg { opacity: 1; }
+.xfeel:active { transform: scale(0.97); }
 
 /* Segmented controls */
 .seg { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--card-2); }
