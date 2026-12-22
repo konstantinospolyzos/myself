@@ -11,7 +11,7 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
 (() => {
   'use strict';
 
-  const VERSION = '2.8';
+  const VERSION = '2.9';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
@@ -28,6 +28,7 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
     { id: 'sad', label: 'Sad', color: '#5AC8FA', score: -1, d: FACE + 'M7.6 8.8 10 7.8M14 7.8l2.4 1M9 11.2h.01M15 11.2h.01M9 16.5a3.5 3.5 0 0 1 6 0' },
     { id: 'frustrated', label: 'Frustrated', color: '#FF453A', score: -1.3, d: FACE + 'M7.6 8 10 9.2M14 9.2l2.4-1.2M9 11.6h.01M15 11.6h.01M8.8 16.2l1.6-1 1.6 1 1.6-1 1.6 1' },
     { id: 'light-stress', label: 'Light stress', color: '#FFB340', score: -0.5, d: FACE + 'M9 10h.01M15 10h.01M8.5 15.5q1.75-1.5 3.5 0t3.5 0' },
+    { id: 'stressed', label: 'Stressed', color: '#FF9A36', score: -1, d: FACE + 'M7.8 9l2.2-.8M16.2 9l-2.2-.8M9 11.2h.01M15 11.2h.01M8.4 16q1.2-1.2 2.4 0t2.4 0 2.4 0M19.6 1.4c-.9 1.3-1.4 2-1.4 2.6a1.4 1.4 0 0 0 2.8 0c0-.6-.5-1.3-1.4-2.6Z' },
     { id: 'too-stressed', label: 'Too stressed', color: '#FF7A2F', score: -1.5, d: FACE + 'M8 8.5l2 1.5-2 1.5M16 8.5l-2 1.5 2 1.5M8.5 16q1.75-1.5 3.5 0t3.5 0' },
     { id: 'brainfog', label: 'Brainfog', color: '#AEAEB2', score: -0.6, d: 'M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9ZM7.2 11.8h.01M10.8 11.8h.01M8 15h2' },
     { id: 'stress-headache', label: 'Stress headache', color: '#DA8FFF', score: -1.5, d: FACE + 'M12.8 4.8l-1.6 2.1h2.2l-1.6 2.1M8 11.8h2.5M13.5 11.8H16M9.5 16.8a3 3 0 0 1 5 0' },

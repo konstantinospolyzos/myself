@@ -2,7 +2,7 @@
 
 A simple, dark, iPhone-style log of how you feel in the **morning**, at **work**, **after work** and at **night**, so you can see how work affects the rest of your day.
 
-- Four parts of the day, each with 12 feelings (pick as many as you like) and a note, plus Sleep in the morning (Well rested or Slept badly) and Mentally tired after work: Morning, Work, After Work and Night on work days; Morning, Afternoon, Evening and Night on days off and sick days
+- Four parts of the day, each with 13 feelings (pick as many as you like) and a note, plus Sleep in the morning (Well rested or Slept badly) and Mentally tired after work: Morning, Work, After Work and Night on work days; Morning, Afternoon, Evening and Night on days off and sick days
 - Each day is **Office**, **WFH**, **Day off** or **Sick**. Weekends and Swedish public holidays (plus Christmas Eve, Midsummer Eve and New Year's Eve) are days off by themselves, and your **usual WFH days** (Settings) start as WFH
 - If yesterday isn't fully logged, Today offers to add it
 - Stats: the month in a few sentences, a calendar painted from Great to Rough for the part of the day you choose, a day-by-day view, charts of your average mood through the day (office days, WFH days, days off, and sick days when there are any), your mood by weekday over the last 12 weeks, and your most logged feelings
@@ -68,7 +68,7 @@ That's all. MYSELF uses the same Google sign-in as the Savings Tracker, GymBro a
 }
 ```
 
-Feelings: `excited`, `happy`, `relaxed`, `ok`, `tired`, `sad`, `frustrated`, `light-stress`, `too-stressed`, `brainfog`, `stress-headache`, `panic-attack`.
+Feelings: `excited`, `happy`, `relaxed`, `ok`, `tired`, `sad`, `frustrated`, `light-stress`, `stressed`, `too-stressed`, `brainfog`, `stress-headache`, `panic-attack`.
 Only in the morning: `rested` (Well rested) or `slept-badly` (Slept badly), one at a time. Only after work (the evening on a day off): `mentally-tired`.
 Day types: `office`, `wfh`, `off` (vacation or holiday), `sick`. With no day type, a weekend or Swedish holiday counts as a day off, a usual WFH day as WFH, and any other weekday as office.
 On a day off or sick day, `work` holds the afternoon and `afterWork` the evening. They're the same two places, so changing a day's type never hides anything already logged.

@@ -144,8 +144,9 @@ h2 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; }
 .period-pad { padding: 4px 14px 16px; display: flex; flex-direction: column; gap: 18px; }
 
 /* Feelings */
-.feelings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 6px; }
-.feel { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+/* 4 across; a last row that isn't full is centred */
+.feelings { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 6px; }
+.feel { flex: 0 0 calc((100% - 18px) / 4); min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .feel-c {
   position: relative; width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center;
   background: var(--card-2); transition: transform 0.15s ease, background-color 0.2s, box-shadow 0.2s;
