@@ -184,6 +184,10 @@ h2 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; }
 .seg button[aria-pressed="true"] { background: var(--seg-on); color: #FFFFFF; }
 .seg.equal { background: var(--card); }
 .seg.equal button { flex: 1 1 0; min-width: 0; padding: 0 4px; }
+/* as many as fit: each as wide as its name (Stats: All day, Morning, Work, After Work, Night) */
+.seg.fit { background: var(--card); }
+.seg.fit button { flex: 1 1 auto; padding: 0 6px; white-space: nowrap; }
+@media (max-width: 359px) { .seg.fit button { padding: 0 3px; font-size: 12px; } }
 .stack-8 { display: flex; flex-direction: column; gap: 8px; }
 .stack-12 { display: flex; flex-direction: column; gap: 12px; }
 .stack-14 { display: flex; flex-direction: column; gap: 14px; }

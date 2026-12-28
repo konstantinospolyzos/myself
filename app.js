@@ -11,7 +11,7 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
 (() => {
   'use strict';
 
-  const VERSION = '2.9';
+  const VERSION = '3.0';
 
   // ---------- What you can log ----------
   const FACE = 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
@@ -308,6 +308,9 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
     afterWork: { name: 'Evening' }
   };
   const DAY_OFF_PERIODS = PERIODS.map((p) => (OFF_PERIODS[p.id] ? Object.assign({}, p, OFF_PERIODS[p.id]) : p));
+  /** Stats can show one part of the day, or the whole day (every feeling of the day together) */
+  const STATS_CHOICES = [{ id: 'day', name: 'All day' }].concat(PERIODS);
+  const feelsOf = (day, period) => (period === 'day' ? PERIODS.reduce((a, p) => a.concat(day[p.id].feelings), []) : day[period].feelings);
   const isWorkDay = (k, day) => WORK_TYPES.includes(typeOf(k, day));
   const periodsFor = (k, day) => (isWorkDay(k, day) ? PERIODS : DAY_OFF_PERIODS);
   const periodOf = (pid, k, day) => periodsFor(k, day).find((p) => p.id === pid);
@@ -591,7 +594,7 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
     followToday: true,
     month: { y: start.getFullYear(), m: start.getMonth() },
     statsDay: null,
-    statsPeriod: PERIODS.some((p) => p.id === settings.statsPeriod) ? settings.statsPeriod : 'morning',
+    statsPeriod: settings.statsPeriod === 'day' || PERIODS.some((p) => p.id === settings.statsPeriod) ? settings.statsPeriod : 'morning',
     noteQuery: ''
   };
   let sheetOpen = false;
@@ -846,7 +849,7 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
     const count = new Date(y, m + 1, 0).getDate();
     const lead = (new Date(y, m, 1).getDay() + 6) % 7;
     const period = ui.statsPeriod;
-    const pInfo = PERIODS.find((p) => p.id === period);
+    const pInfo = STATS_CHOICES.find((p) => p.id === period);
     const days = [];
     for (let i = 1; i <= count; i++) {
       const k = prefix + pad(i);
@@ -856,10 +859,10 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
       const logged = days.filter((o) => o.day && !o.future && (hasFeelings(o.day) || hasNotes(o.day)));
       ui.statsDay = tk.startsWith(prefix) ? tk : (logged.length ? logged[logged.length - 1].k : null);
     }
-    const loggedN = days.filter((o) => o.day && o.day[period].feelings.length).length;
+    const loggedN = days.filter((o) => o.day && feelsOf(o.day, period).length).length;
     const isThisMonth = y === tDate.getFullYear() && m === tDate.getMonth();
     const cells = days.map((o, i) => {
-      const lv = o.day ? levelOf(o.day[period].feelings) : null;
+      const lv = o.day ? levelOf(feelsOf(o.day, period)) : null;
       const hol = holidayName(o.k);
       const t = o.day ? typeOf(o.k, o.day) : hol ? 'off' : null;
       const vacation = t === 'off' && !isWeekend(o.k);
@@ -874,11 +877,11 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
       <h1>Stats</h1>
       ${summaryCard(days, y, m)}
       <div class="stack-8"><p class="section-label">Show on calendar</p>
-        <div class="seg equal" role="group" aria-label="Part of the day">${PERIODS.map((p) => `<button data-action="stats-period" data-period="${p.id}" aria-pressed="${p.id === period}">${p.name}</button>`).join('')}</div>
+        <div class="seg fit" role="group" aria-label="Part of the day">${STATS_CHOICES.map((p) => `<button data-action="stats-period" data-period="${p.id}" aria-pressed="${p.id === period}">${p.name}</button>`).join('')}</div>
       </div>
       <section class="card pad stack-12">
         <div class="cal-head">
-          <div><h2>${MONTHS[m]} ${y}</h2><p>${pInfo.name} logged on ${plural(loggedN, 'day')}</p></div>
+          <div><h2>${MONTHS[m]} ${y}</h2><p>${period === 'day' ? 'Logged' : `${pInfo.name} logged`} on ${plural(loggedN, 'day')}</p></div>
           <div class="cal-nav">
             <button class="round-btn" data-action="month" data-step="-1" aria-label="Previous month">${svg(ICONS.left)}</button>
             <button class="round-btn" data-action="month" data-step="1" aria-label="Next month"${isThisMonth ? ' disabled' : ''}>${svg(ICONS.right)}</button>
@@ -1061,10 +1064,11 @@ import { CLAUDE_MODELS, modelName, claudeConfig, saveClaudeConfig, removeClaudeK
   }
   function mostLogged(days, period, pInfo, m) {
     const counts = {};
-    days.forEach((o) => { if (o.day) o.day[period].feelings.forEach((id) => { counts[id] = (counts[id] || 0) + 1; }); });
+    // the days each feeling was logged on (in the whole day: once a day, whichever part)
+    days.forEach((o) => { if (o.day) new Set(feelsOf(o.day, period)).forEach((id) => { counts[id] = (counts[id] || 0) + 1; }); });
     const top = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || FEELING[a].order - FEELING[b].order).slice(0, 5);
     const also = OFF_PERIODS[period] ? ` (the ${OFF_PERIODS[period].name.toLowerCase()} on days off)` : '';
-    const head = `<div><h2>Most logged</h2><p class="subtitle small">${pInfo.name}${also}, ${MONTHS[m]}</p></div>`;
+    const head = `<div><h2>Most logged</h2><p class="subtitle small">${period === 'day' ? 'The whole day' : pInfo.name}${also}, ${MONTHS[m]}</p></div>`;
     if (!top.length) return `<section class="card pad stack-12">${head}<p class="empty">Nothing logged here yet.</p></section>`;
     const max = counts[top[0]];
     const rows = top.map((id) => {
@@ -1609,7 +1613,7 @@ ${lines.join('\n')}`;
       case 'edit-day':
         ui.tab = 'today';
         ui.date = el.dataset.key;
-        ui.open = el.dataset.key === todayKey() ? periodForNow() : ui.statsPeriod;
+        ui.open = el.dataset.key === todayKey() ? periodForNow() : ui.statsPeriod === 'day' ? 'morning' : ui.statsPeriod;
         render({ top: true });
         break;
       case 'sync-tap':

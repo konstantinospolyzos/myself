@@ -5,7 +5,7 @@ A simple, dark, iPhone-style log of how you feel in the **morning**, at **work**
 - Four parts of the day, each with 13 feelings (pick as many as you like) and a note, plus Sleep in the morning (Well rested or Slept badly) and Mentally tired after work: Morning, Work, After Work and Night on work days; Morning, Afternoon, Evening and Night on days off and sick days
 - Each day is **Office**, **WFH**, **Day off** or **Sick**. Weekends and Swedish public holidays (plus Christmas Eve, Midsummer Eve and New Year's Eve) are days off by themselves, and your **usual WFH days** (Settings) start as WFH
 - If yesterday isn't fully logged, Today offers to add it
-- Stats: the month in a few sentences, a calendar painted from Great to Rough for the part of the day you choose, a day-by-day view, charts of your average mood through the day (office days, WFH days, days off, and sick days when there are any), your mood by weekday over the last 12 weeks, and your most logged feelings
+- Stats: the month in a few sentences, a calendar painted from Great to Rough for the whole day or the part of the day you choose, a day-by-day view, charts of your average mood through the day (office days, WFH days, days off, and sick days when there are any), your mood by weekday over the last 12 weeks, and your most logged feelings
 - Claude's take (bottom of Stats): Claude reads your last 7 days or your month and writes what stands out, patterns, conclusions and things to try. It needs an Anthropic API key (see below)
 - Notes: every note, grouped by day, newest first, with search
 - Face ID lock (Settings): MYSELF asks for Face ID when it opens and after a minute away
